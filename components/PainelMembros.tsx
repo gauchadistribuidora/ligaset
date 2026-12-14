@@ -33,9 +33,6 @@ const PLURAL: Record<string, string> = {
   inativo: "Inativos",
 };
 
-// Sem telefone de verdade (menos de 8 dígitos) = não dá para chamar no WhatsApp.
-const semTelefone = (m: any) => (m.phone ?? "").replace(/\D/g, "").length < 8;
-
 // Busca sem acento e sem maiúscula: "fabricio" acha "Fabrício".
 const semAcento = (t: string) =>
   t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -73,8 +70,7 @@ export default function PainelMembros({
   // O filtro escolhido vale até a pessoa trocar, mesmo saindo da tela.
   useEffect(() => {
     const salvo = localStorage.getItem(CHAVE_FILTRO);
-    if (salvo && (salvo === "todas" || salvo === "sem_telefone" || CATEGORIA_LABEL[salvo]))
-      setFiltro(salvo);
+    if (salvo && (salvo === "todas" || CATEGORIA_LABEL[salvo])) setFiltro(salvo);
   }, []);
 
   function trocarFiltro(v: string) {
@@ -87,11 +83,7 @@ export default function PainelMembros({
   const visiveis = useMemo(
     () =>
       membros
-        .filter(
-          (m) =>
-            filtro === "todas" ||
-            (filtro === "sem_telefone" ? semTelefone(m) : cat(m) === filtro)
-        )
+        .filter((m) => filtro === "todas" || cat(m) === filtro)
         .filter(
           (m) =>
             !termo ||
@@ -120,8 +112,7 @@ export default function PainelMembros({
       ? mensalidadeAvulso
       : 0;
 
-  const nomeFiltro =
-    filtro === "sem_telefone" ? "Sem telefone" : CATEGORIA_LABEL[filtro] ?? filtro;
+  const nomeFiltro = CATEGORIA_LABEL[filtro] ?? filtro;
 
   // Lista para o WhatsApp: quem está ativo e aparece na tela (respeita filtro
   // e busca), separado por categoria. Telefone não vai: a lista é para o grupo.
@@ -301,18 +292,6 @@ export default function PainelMembros({
               </button>
             );
           })}
-          {isAdmin && membros.some((m) => m.status === "active" && semTelefone(m)) && (
-            <button
-              type="button"
-              onClick={() => trocarFiltro("sem_telefone")}
-              className={`chip bg-rose-50 text-rose-600 ${
-                filtro === "sem_telefone" ? "ring-2 ring-slate-800" : ""
-              }`}
-            >
-              📵 Sem telefone ·{" "}
-              {membros.filter((m) => m.status === "active" && semTelefone(m)).length}
-            </button>
-          )}
         </div>
         {isAdmin && (
           <ul className="space-y-0.5 pt-1 text-xs text-slate-400">
@@ -426,9 +405,7 @@ export default function PainelMembros({
         <p className="px-1 py-6 text-center text-sm text-slate-400">
           {termo
             ? "Ninguém com esse nome. Confira a grafia ou limpe o filtro de categoria."
-            : filtro === "sem_telefone"
-              ? "Todo mundo tem telefone cadastrado. 👍"
-              : `Ninguém na categoria ${nomeFiltro} ainda.`}
+            : `Ninguém na categoria ${nomeFiltro} ainda.`}
         </p>
       )}
 
