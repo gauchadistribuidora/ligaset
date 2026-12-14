@@ -90,51 +90,27 @@ export async function fecharMes(
     return { error: "So o dono ou um administrador pode fechar o mes." };
   }
 
-  const mesDe = (d: string | null | undefined) =>
-    d ? String(d).slice(0, 7) : "";
+  // Só fecha mês que já terminou: fechado no meio, congela números que ainda
+  // vão mudar (novembro foi fechado em branco assim).
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  if (!/^\d{4}-\d{2}$/.test(mes) || mes >= hoje.slice(0, 7)) {
+    return {
+      error: "Só dá para fechar um mês que já terminou. O mês corrente fecha a partir do dia 1º do mês que vem.",
+    };
+  }
 
-  const [{ data: pagamentos }, { data: despesas }, { data: receitas }] =
-    await Promise.all([
-      supabase
-        .from("payments")
-        .select("amount, status, paid_at, reference_month")
-        .eq("group_id", groupId),
-      supabase
-        .from("expenses")
-        .select("amount, expense_date")
-        .eq("group_id", groupId),
-      supabase
-        .from("revenues")
-        .select("amount, revenue_date")
-        .eq("group_id", groupId),
-    ]);
-
-  const pagos = (pagamentos ?? []).filter((p: any) => p.status === "paid");
-  const somaEntradas = (ate: "no" | "antes") =>
-    pagos
-      .filter((p: any) => {
-        const m = mesDe(p.paid_at ?? p.reference_month);
-        return ate === "no" ? m === mes : m < mes;
-      })
-      .reduce((s: number, p: any) => s + Number(p.amount), 0) +
-    (receitas ?? [])
-      .filter((r: any) => {
-        const m = mesDe(r.revenue_date);
-        return ate === "no" ? m === mes : m < mes;
-      })
-      .reduce((s: number, r: any) => s + Number(r.amount), 0);
-
-  const somaSaidas = (ate: "no" | "antes") =>
-    (despesas ?? [])
-      .filter((e: any) => {
-        const m = mesDe(e.expense_date);
-        return ate === "no" ? m === mes : m < mes;
-      })
-      .reduce((s: number, e: any) => s + Number(e.amount), 0);
-
-  const saldoInicial = somaEntradas("antes") - somaSaidas("antes");
-  const entradas = somaEntradas("no");
-  const saidas = somaSaidas("no");
+  // Quem soma é o banco (financeiro_resumo): mesma conta da tela.
+  const { data: resumo, error: erroResumo } = await supabase.rpc("financeiro_resumo", {
+    p_group: groupId,
+    p_mes: `${mes}-01`,
+  });
+  if (erroResumo || !resumo) {
+    return { error: `Não consegui calcular o mês. Nada foi fechado. (${erroResumo?.message ?? "sem resposta"})` };
+  }
+  const r = resumo as Record<string, any>;
+  const saldoInicial = Number(r.saldo_inicial ?? 0);
+  const entradas = Number(r.entradas_mes ?? 0);
+  const saidas = Number(r.saidas_mes ?? 0);
 
   const { error } = await supabase.from("month_closings").insert({
     group_id: groupId,
@@ -175,6 +151,7 @@ export async function addRevenue(groupId: string, formData: FormData) {
   const category = bruta && bruta !== "__outra__" ? bruta : null;
 
   if (!description) return { error: "Descreva a receita." };
+  if (!category) return { error: "Escolha a categoria da receita (ou escreva uma nova em “Outra”)." };
   if (!(amount > 0)) return { error: "Informe um valor maior que zero." };
 
   const {
@@ -223,6 +200,7 @@ export async function addExpense(groupId: string, formData: FormData) {
   const category = bruta && bruta !== "__outra__" ? bruta : null;
 
   if (!description) return { error: "Descreva a despesa." };
+  if (!category) return { error: "Escolha a categoria da despesa (ou escreva uma nova em “Outra”)." };
   if (!(amount > 0)) return { error: "Informe um valor maior que zero." };
 
   const {
@@ -261,3 +239,71 @@ export async function deleteExpense(groupId: string, expenseId: string) {
 }
 
 // Envia o relatório financeiro por e-mail para os membros do grupo (com e-mail).
+
+// Corrigir um lançamento (descrição, valor, data, categoria) sem precisar
+// excluir e lançar de novo. Só administrador (RLS de expenses/revenues).
+export async function editarLancamento(
+  groupId: string,
+  tipo: "despesa" | "receita",
+  id: string,
+  dados: { descricao: string; valor: string; data: string; categoria: string }
+) {
+  const supabase = await createClient();
+  const descricao = dados.descricao.trim();
+  const valor = Number(String(dados.valor).replace(",", "."));
+  const categoria = dados.categoria.trim();
+  if (!descricao) return { error: "Escreva a descrição." };
+  if (!(valor > 0)) return { error: "Informe um valor maior que zero." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dados.data)) return { error: "Informe a data." };
+  if (!categoria || categoria === "__outra__") return { error: "Escolha a categoria." };
+
+  const tabela = tipo === "despesa" ? "expenses" : "revenues";
+  const campoData = tipo === "despesa" ? "expense_date" : "revenue_date";
+  const { data, error } = await supabase
+    .from(tabela)
+    .update({ description: descricao, amount: valor, [campoData]: dados.data, category: categoria })
+    .eq("id", id)
+    .eq("group_id", groupId)
+    .select("id");
+  if (error) return { error: `Não consegui salvar. Nada foi alterado. (${error.message})` };
+  if (!data?.length) return { error: "Só o administrador do grupo pode corrigir lançamentos." };
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  await registrarCategoria(
+    supabase,
+    groupId,
+    tipo,
+    categoria,
+    tipo === "despesa" ? CATEGORIAS_DESPESA : CATEGORIAS_RECEITA,
+    user?.id
+  );
+  revalidatePath(`/app/groups/${groupId}/payments`);
+  return { ok: true };
+}
+
+// Classifica o que ficou em branco: tipo da cobrança e categoria da despesa.
+// O banco só grava onde estava vazio e nunca mexe em valor, data ou status.
+export async function classificarLancamentos(
+  groupId: string,
+  cobrancas: { id: string; tipo: string }[],
+  despesas: { id: string; categoria: string }[]
+) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("financeiro_classificar", {
+    p_group: groupId,
+    p_cobrancas: cobrancas,
+    p_despesas: despesas,
+  });
+  if (error) return { error: `Não consegui classificar. Nada foi alterado. (${error.message})` };
+  const res = data as { ok?: boolean; error?: string; cobrancas?: number; despesas?: number };
+  if (res?.error) return { error: res.error };
+  for (const d of despesas) {
+    if (d.categoria) {
+      await registrarCategoria(supabase, groupId, "despesa", d.categoria.trim(), CATEGORIAS_DESPESA);
+    }
+  }
+  revalidatePath(`/app/groups/${groupId}/payments`);
+  return { ok: true, cobrancas: res?.cobrancas ?? 0, despesas: res?.despesas ?? 0 };
+}

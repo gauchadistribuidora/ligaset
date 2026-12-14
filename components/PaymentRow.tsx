@@ -48,6 +48,11 @@ export default function PaymentRow({
             {payment.status === "paid" && payment.paid_at
               ? ` • Pago em ${new Date(payment.paid_at).toLocaleDateString("pt-BR")}`
               : ""}
+            {payment.status !== "paid" && diasVencida(payment) > 0 ? (
+              <span className="font-semibold text-rose-500">
+                {` • vencida há ${diasVencida(payment)} dia(s)`}
+              </span>
+            ) : null}
             {payment.status === "paid" && payment.lancador?.full_name
               ? ` • Lançado por ${payment.lancador.full_name}`
               : ""}
@@ -128,5 +133,16 @@ export default function PaymentRow({
         </div>
       )}
     </div>
+  );
+}
+
+// Pendente com vencimento passado = vencida. Calculado na leitura: o status
+// gravado não muda (o gatilho de cobrança do jogo procura "pendente").
+function diasVencida(p: any): number {
+  if (!(p.status === "pending" || p.status === "overdue") || !p.due_date) return 0;
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  if (p.due_date >= hoje) return 0;
+  return Math.round(
+    (Date.parse(hoje + "T00:00:00Z") - Date.parse(String(p.due_date).slice(0, 10) + "T00:00:00Z")) / 86400000
   );
 }

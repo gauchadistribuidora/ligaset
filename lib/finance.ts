@@ -1,4 +1,5 @@
 import { brl, shortDate } from "@/lib/format";
+import { buscarTudo } from "@/lib/supabase/buscar-tudo";
 
 export type FinanceSummary = {
   groupName: string;
@@ -21,52 +22,47 @@ export async function financeSummary(
   supabase: any,
   groupId: string
 ): Promise<FinanceSummary> {
-  const [
-    { data: group },
-    { data: payments },
-    { data: expenses },
-    { data: revenues },
-  ] = await Promise.all([
+  // Listas de mil em mil (o Supabase corta em 1.000 sem avisar); os totais
+  // vêm do banco (financeiro_resumo), a mesma conta da tela do financeiro.
+  const [{ data: group }, { data: resumo }, pays, exps, revs] = await Promise.all([
     supabase.from("groups").select("name").eq("id", groupId).single(),
-    supabase
-      .from("payments")
-      .select(
-        "amount, status, paid_at, reference_month, kind, member:group_members(name)"
-      )
-      .eq("group_id", groupId),
-    supabase
-      .from("expenses")
-      .select("description, amount, expense_date, category")
-      .eq("group_id", groupId)
-      .order("expense_date", { ascending: false }),
-    supabase
-      .from("revenues")
-      .select("description, amount, revenue_date, category")
-      .eq("group_id", groupId)
-      .order("revenue_date", { ascending: false }),
+    supabase.rpc("financeiro_resumo", { p_group: groupId }),
+    buscarTudo(() =>
+      supabase
+        .from("payments")
+        .select("amount, status, paid_at, reference_month, kind, member:group_members(name)")
+        .eq("group_id", groupId)
+        .eq("status", "paid")
+        .order("paid_at", { ascending: false })
+        .order("id")
+    ),
+    buscarTudo(() =>
+      supabase
+        .from("expenses")
+        .select("description, amount, expense_date, category")
+        .eq("group_id", groupId)
+        .order("expense_date", { ascending: false })
+        .order("id")
+    ),
+    buscarTudo(() =>
+      supabase
+        .from("revenues")
+        .select("description, amount, revenue_date, category")
+        .eq("group_id", groupId)
+        .order("revenue_date", { ascending: false })
+        .order("id")
+    ),
   ]);
 
-  const pays = payments ?? [];
-  const exps = expenses ?? [];
-  const received = pays
-    .filter((p: any) => p.status === "paid")
-    .reduce((s: number, p: any) => s + Number(p.amount), 0);
-  const pendingList = pays.filter(
-    (p: any) => p.status === "pending" || p.status === "overdue"
-  );
-  const pendingAmount = pendingList.reduce(
-    (s: number, p: any) => s + Number(p.amount),
-    0
-  );
-  const totalExpenses = exps.reduce(
-    (s: number, e: any) => s + Number(e.amount),
-    0
-  );
+  const r = (resumo ?? {}) as Record<string, any>;
+  const n = (v: any) => Number(v ?? 0);
+  const recebidoCobrancas = n(r.recebido_cobrancas);
+  const totalRevenues = n(r.receitas);
+
   // O "arrecadado" somava dois mundos sem dizer qual era qual: cobranca paga e
   // receita lancada a mao. Aqui o primeiro vira lista.
   const umSo = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
-  const recebimentos = pays
-    .filter((p: any) => p.status === "paid")
+  const recebimentos = (pays as any[])
     .map((p: any) => ({ ...p, member: umSo(p.member) }))
     .sort((a: any, b: any) =>
       String(b.paid_at ?? b.reference_month ?? "").localeCompare(
@@ -74,25 +70,19 @@ export async function financeSummary(
       )
     );
 
-  const revs = revenues ?? [];
-  const totalRevenues = revs.reduce(
-    (s: number, r: any) => s + Number(r.amount),
-    0
-  );
-
   return {
     groupName: group?.name ?? "Grupo",
-    received: received + totalRevenues,
-    totalExpenses,
-    saldo: received + totalRevenues - totalExpenses,
-    pendingCount: pays.filter((p: any) => p.status === "pending").length,
-    overdueCount: pays.filter((p: any) => p.status === "overdue").length,
-    pendingAmount,
+    received: recebidoCobrancas + totalRevenues,
+    totalExpenses: n(r.despesas),
+    saldo: n(r.saldo),
+    pendingCount: n(r.pendentes_qtd),
+    overdueCount: n(r.vencidas_qtd),
+    pendingAmount: n(r.pendentes_valor) + n(r.vencidas_valor),
     expenses: exps,
     totalRevenues,
     revenues: revs,
     recebimentos,
-    totalMensalidades: received,
+    totalMensalidades: recebidoCobrancas,
   };
 }
 

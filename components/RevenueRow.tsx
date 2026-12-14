@@ -1,6 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
+import EditarLancamento from "@/components/EditarLancamento";
 import { brl, shortDate } from "@/lib/format";
 import { deleteRevenue } from "@/app/actions/finance";
 
@@ -8,16 +9,21 @@ export default function RevenueRow({
   groupId,
   revenue,
   canManage,
+  extras = [],
 }: {
   groupId: string;
   revenue: any;
   canManage: boolean;
+  // Categorias que o grupo cadastrou (para a correção).
+  extras?: string[];
 }) {
   const [pending, start] = useTransition();
+  const [editando, setEditando] = useState(false);
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
+    <div className="px-4 py-3">
+    <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold text-slate-800">
+        <p className="break-words font-semibold text-slate-800">
           {revenue.description}
         </p>
         <p className="text-xs text-slate-400">
@@ -33,6 +39,15 @@ export default function RevenueRow({
       </span>
       {canManage && (
         <button
+          onClick={() => setEditando((v) => !v)}
+          className="rounded-lg px-2 py-1 text-xs text-slate-500"
+          aria-label="Corrigir"
+        >
+          ✎
+        </button>
+      )}
+      {canManage && (
+        <button
           onClick={() => {
             if (confirm("Excluir esta receita?"))
               start(async () => {
@@ -45,6 +60,16 @@ export default function RevenueRow({
         >
           ✕
         </button>
+      )}
+    </div>
+      {canManage && editando && (
+        <EditarLancamento
+          groupId={groupId}
+          tipo="receita"
+          lancamento={revenue}
+          extras={extras}
+          onFechar={() => setEditando(false)}
+        />
       )}
     </div>
   );

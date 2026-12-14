@@ -14,11 +14,19 @@ import CobrancaPorLink from "@/components/CobrancaPorLink";
 import PainelMensalista from "@/components/PainelMensalista";
 import FechamentoDoMes from "@/components/FechamentoDoMes";
 import GerenciarCategorias from "@/components/GerenciarCategorias";
+import ClassificarLancamentos from "@/components/ClassificarLancamentos";
+import { buscarTudo } from "@/lib/supabase/buscar-tudo";
 
 export const dynamic = "force-dynamic";
 
-// "2026-08-14" ou "2026-08-14T..." -> "2026-08"
-const mesDe = (d: string | null | undefined) => (d ? String(d).slice(0, 7) : "");
+// Mês anterior a "2026-12" -> "2026-11".
+const mesAnterior = (m: string) => {
+  const [a, n] = m.split("-").map(Number);
+  return n === 1 ? `${a - 1}-12` : `${a}-${String(n - 1).padStart(2, "0")}`;
+};
+// Hoje no horário de Brasília ("2026-12-14").
+const hojeBR = () =>
+  new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
 export default async function PaymentsPage({
   params,
@@ -28,34 +36,44 @@ export default async function PaymentsPage({
   const { id } = await params;
   const { supabase, user, group, isAdmin, settings } = await getGroupContext(id);
 
-  const { data: payments } = await supabase
-    .from("payments")
-    .select(
-      "*, member:group_members(id, name, profile:profiles(full_name, avatar_url)), lancador:profiles!payments_approved_by_fkey(full_name)"
-    )
-    .eq("group_id", id)
-    .order("reference_month", { ascending: false });
+  // Listas: de mil em mil (o Supabase corta em 1.000 sem avisar).
+  const payments = await buscarTudo(() =>
+    supabase
+      .from("payments")
+      .select(
+        "*, member:group_members(id, name, profile:profiles(full_name, avatar_url)), lancador:profiles!payments_approved_by_fkey(full_name)"
+      )
+      .eq("group_id", id)
+      .order("reference_month", { ascending: false })
+      .order("id")
+  );
   const umSo = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
   const rows = ((payments ?? []) as any[]).map((p) => ({
     ...p,
     lancador: umSo(p.lancador),
   }));
 
-  const { data: expenses } = await supabase
-    .from("expenses")
-    .select("*, lancador:profiles!expenses_created_by_fkey(full_name)")
-    .eq("group_id", id)
-    .order("expense_date", { ascending: false });
+  const expenses = await buscarTudo(() =>
+    supabase
+      .from("expenses")
+      .select("*, lancador:profiles!expenses_created_by_fkey(full_name)")
+      .eq("group_id", id)
+      .order("expense_date", { ascending: false })
+      .order("id")
+  );
   const expenseRows = ((expenses ?? []) as any[]).map((e) => ({
     ...e,
     lancador: umSo(e.lancador),
   }));
 
-  const { data: revenues } = await supabase
-    .from("revenues")
-    .select("*, lancador:profiles!revenues_created_by_fkey(full_name)")
-    .eq("group_id", id)
-    .order("revenue_date", { ascending: false });
+  const revenues = await buscarTudo(() =>
+    supabase
+      .from("revenues")
+      .select("*, lancador:profiles!revenues_created_by_fkey(full_name)")
+      .eq("group_id", id)
+      .order("revenue_date", { ascending: false })
+      .order("id")
+  );
   const revenueRows = ((revenues ?? []) as any[]).map((r) => ({
     ...r,
     lancador: umSo(r.lancador),
@@ -86,44 +104,35 @@ export default async function PaymentsPage({
       (p.status === "pending" || p.status === "overdue")
   );
 
-  const received = rows
-    .filter((p) => p.status === "paid")
-    .reduce((s, p) => s + Number(p.amount), 0);
-  const pending = rows.filter((p) => p.status === "pending").length;
-  const overdue = rows.filter((p) => p.status === "overdue").length;
-  const totalExpenses = expenseRows.reduce((s, e) => s + Number(e.amount), 0);
-  // Receita lançada na mão soma com o que veio das mensalidades.
-  const totalRevenues = revenueRows.reduce((s, r) => s + Number(r.amount), 0);
-  const saldo = received + totalRevenues - totalExpenses;
-
-  // ---- Resumo do mês corrente ----
-  // Entrada conta pela data do pagamento; saída, pela data da despesa. O saldo
-  // inicial é tudo que aconteceu antes do mês.
-  const mesAtual = new Date().toISOString().slice(0, 7);
-  const pagos = rows.filter((p) => p.status === "paid");
-
-  const entradasMes =
-    pagos
-      .filter((p) => mesDe(p.paid_at ?? p.reference_month) === mesAtual)
-      .reduce((s, p) => s + Number(p.amount), 0) +
-    revenueRows
-      .filter((r) => mesDe(r.revenue_date) === mesAtual)
-      .reduce((s, r) => s + Number(r.amount), 0);
-  const saidasMes = expenseRows
-    .filter((e) => mesDe(e.expense_date) === mesAtual)
-    .reduce((s, e) => s + Number(e.amount), 0);
-  const entradasAntes =
-    pagos
-      .filter((p) => mesDe(p.paid_at ?? p.reference_month) < mesAtual)
-      .reduce((s, p) => s + Number(p.amount), 0) +
-    revenueRows
-      .filter((r) => mesDe(r.revenue_date) < mesAtual)
-      .reduce((s, r) => s + Number(r.amount), 0);
-  const saidasAntes = expenseRows
-    .filter((e) => mesDe(e.expense_date) < mesAtual)
-    .reduce((s, e) => s + Number(e.amount), 0);
-  const saldoInicial = entradasAntes - saidasAntes;
+  // Totais: quem soma é o banco (financeiro_resumo). "Vencida" é a cobrança
+  // pendente com vencimento passado, calculada na leitura (nada é regravado).
+  const mesAtual = hojeBR().slice(0, 7);
+  const { data: resumo } = await supabase.rpc("financeiro_resumo", { p_group: id });
+  const r = (resumo ?? {}) as Record<string, any>;
+  const num = (v: any) => Number(v ?? 0);
+  const received = num(r.recebido_cobrancas);
+  const totalRevenues = num(r.receitas);
+  const totalExpenses = num(r.despesas);
+  const saldo = num(r.saldo);
+  const pending = num(r.pendentes_qtd);
+  const overdue = num(r.vencidas_qtd);
+  const saldoInicial = num(r.saldo_inicial);
+  const entradasMes = num(r.entradas_mes);
+  const saidasMes = num(r.saidas_mes);
   const saldoFinal = saldoInicial + entradasMes - saidasMes;
+  const hoje = hojeBR();
+  const vencida = (p: any) =>
+    (p.status === "pending" || p.status === "overdue") &&
+    !!p.due_date &&
+    p.due_date < hoje;
+
+  // O fechamento é do mês que já terminou: fechar o mês corrente congelava
+  // zeros (novembro foi fechado assim).
+  const mesFechar = mesAnterior(mesAtual);
+  const { data: resumoFechar } = isAdmin
+    ? await supabase.rpc("financeiro_resumo", { p_group: id, p_mes: `${mesFechar}-01` })
+    : { data: null };
+  const rf = (resumoFechar ?? {}) as Record<string, any>;
 
   // Situacao de cada mensalista: quanto esta em aberto e desde quando.
   const { data: todosMembros } = isAdmin
@@ -151,8 +160,8 @@ export default async function PaymentsPage({
       id: m.id,
       nome: m.name || "Sem nome",
       emAberto: minhas.reduce((s, p) => s + Number(p.amount), 0),
-      vencidas: minhas.filter((p) => p.status === "overdue").length,
-      pendentes: minhas.filter((p) => p.status === "pending").length,
+      vencidas: minhas.filter(vencida).length,
+      pendentes: minhas.filter((p) => !vencida(p)).length,
       desdeQuando: meses[0] ?? null,
       ultimoPagamento: pagas[pagas.length - 1] ?? null,
     };
@@ -166,6 +175,22 @@ export default async function PaymentsPage({
         .eq("group_id", id)
         .order("reference_month", { ascending: false })
     : { data: [] as any[] };
+
+  // Números de hoje de cada mês fechado: se mudaram, o fechamento avisa.
+  const atuaisDosFechados: Record<string, { entradas: number; saidas: number }> = {};
+  for (const f of ((fechamentos ?? []) as any[]).slice(0, 12)) {
+    const { data } = await supabase.rpc("financeiro_resumo", {
+      p_group: id,
+      p_mes: f.reference_month,
+    });
+    const d = (data ?? {}) as Record<string, any>;
+    atuaisDosFechados[f.id] = { entradas: num(d.entradas_mes), saidas: num(d.saidas_mes) };
+  }
+
+  // Lançamentos sem tipo/categoria, para o administrador classificar.
+  const { data: semClassificacao } = isAdmin
+    ? await supabase.rpc("financeiro_sem_classificacao", { p_group: id })
+    : { data: null };
 
   const { data: categorias } = await supabase
     .from("finance_categories")
@@ -236,14 +261,24 @@ export default async function PaymentsPage({
       {isAdmin && (
         <FechamentoDoMes
           groupId={id}
-          mesAtual={mesAtual}
+          mesAtual={mesFechar}
           previa={{
-            saldoInicial,
-            entradas: entradasMes,
-            saidas: saidasMes,
-            saldoFinal,
+            saldoInicial: num(rf.saldo_inicial),
+            entradas: num(rf.entradas_mes),
+            saidas: num(rf.saidas_mes),
+            saldoFinal: num(rf.saldo_inicial) + num(rf.entradas_mes) - num(rf.saidas_mes),
           }}
           fechamentos={(fechamentos ?? []) as any[]}
+          atuais={atuaisDosFechados}
+        />
+      )}
+
+      {isAdmin && semClassificacao && (
+        <ClassificarLancamentos
+          groupId={id}
+          cobrancas={((semClassificacao as any).cobrancas ?? []) as any[]}
+          despesas={((semClassificacao as any).despesas ?? []) as any[]}
+          categoriasDespesa={catDespesa}
         />
       )}
 
@@ -318,7 +353,8 @@ export default async function PaymentsPage({
       {isAdmin && (
         <>
           <p className="px-1 text-xs text-slate-400">
-            {pending} pendente(s) • {overdue} vencida(s).
+            {pending} pendente(s) • {overdue} vencida(s)
+            {overdue > 0 ? ` (${brl(num(r.vencidas_valor))})` : ""}.
             {settings && Number(settings.monthly_fee) > 0
               ? ` Mensalidade: ${brl(Number(settings.monthly_fee))} • vence dia ${settings.due_day}.`
               : " Defina o valor da mensalidade nas configurações ⚙️."}
@@ -348,6 +384,7 @@ export default async function PaymentsPage({
                 groupId={id}
                 revenue={r}
                 canManage={isAdmin}
+                extras={catReceita}
               />
             ))}
           </div>
@@ -368,6 +405,7 @@ export default async function PaymentsPage({
                 groupId={id}
                 expense={e}
                 canManage={isAdmin}
+                extras={catDespesa}
               />
             ))}
           </div>

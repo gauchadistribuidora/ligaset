@@ -16,11 +16,14 @@ type Fechamento = {
 
 // O relatório é sempre do momento atual: lançar uma despesa antiga muda o
 // passado. O fechamento congela os números do mês e vira prestação de contas.
+// Só se fecha mês que já terminou (`mesAtual` aqui é o mês anterior ao de
+// hoje). Se os números de um mês fechado mudarem depois, o cartão avisa.
 export default function FechamentoDoMes({
   groupId,
   mesAtual,
   previa,
   fechamentos,
+  atuais = {},
 }: {
   groupId: string;
   mesAtual: string;
@@ -31,6 +34,8 @@ export default function FechamentoDoMes({
     saldoFinal: number;
   };
   fechamentos: Fechamento[];
+  // Entradas e saídas de HOJE de cada mês fechado (pelo id do fechamento).
+  atuais?: Record<string, { entradas: number; saidas: number }>;
 }) {
   const [aberto, setAberto] = useState(false);
   const [pending, start] = useTransition();
@@ -63,6 +68,12 @@ export default function FechamentoDoMes({
 
       {aberto && (
         <>
+          {jaFechado && (
+            <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+              {monthLabel(`${mesAtual}-01`)} já está fechado. O mês corrente
+              pode ser fechado a partir do dia 1º do mês que vem.
+            </p>
+          )}
           {!jaFechado && (
             <form
               action={(fd) => {
@@ -115,6 +126,20 @@ export default function FechamentoDoMes({
                     Entradas {brl(Number(f.entradas))} · Saídas{" "}
                     {brl(Number(f.saidas))}
                   </p>
+                  {(() => {
+                    const a = atuais[f.id];
+                    if (!a) return null;
+                    const mudou =
+                      Math.abs(a.entradas - Number(f.entradas)) > 0.004 ||
+                      Math.abs(a.saidas - Number(f.saidas)) > 0.004;
+                    return mudou ? (
+                      <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                        ⚠️ Os lançamentos deste mês mudaram depois do fechamento:
+                        hoje são entradas {brl(a.entradas)} e saídas {brl(a.saidas)}.
+                        Reabra e feche de novo para atualizar.
+                      </p>
+                    ) : null;
+                  })()}
                   {f.nota && (
                     <p className="mt-1 text-xs text-slate-500">{f.nota}</p>
                   )}
