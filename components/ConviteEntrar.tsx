@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useNomeParecido } from "@/components/NomeParecido";
 
 type Atleta = { id: string; name: string | null };
 
@@ -17,6 +18,7 @@ export default function ConviteEntrar({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [pronto, setPronto] = useState<string | null>(null);
+  const { conferir, caixa: caixaNomeParecido } = useNomeParecido(code, true);
 
   if (pronto) {
     return (
@@ -41,22 +43,26 @@ export default function ConviteEntrar({
           return;
         }
         setError(null);
-        start(async () => {
-          const supabase = createClient();
-          const { data, error: err } = await supabase.rpc(
-            "public_join_invite",
-            { p_code: code, p_nome: nome, p_host: host || null }
-          );
-          const r = data as any;
-          if (err || r?.error) {
-            setError(r?.error ?? "Não consegui confirmar. Tente de novo.");
-            return;
-          }
-          setPronto(r.nome ?? nome);
-        });
+        // "Fernando Vilar" -> "Você é Fernando Villar?" antes de cadastrar.
+        conferir(nome, (n) =>
+          start(async () => {
+            const supabase = createClient();
+            const { data, error: err } = await supabase.rpc(
+              "public_join_invite",
+              { p_code: code, p_nome: n, p_host: host || null }
+            );
+            const r = data as any;
+            if (err || r?.error) {
+              setError(r?.error ?? "Não consegui confirmar. Tente de novo.");
+              return;
+            }
+            setPronto(r.nome ?? n);
+          })
+        );
       }}
       className="space-y-3"
     >
+      {caixaNomeParecido}
       <div>
         <label className="label">Seu nome *</label>
         <input

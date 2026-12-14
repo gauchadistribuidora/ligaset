@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useNomeParecido } from "@/components/NomeParecido";
 
 type Membro = {
   id: string;
@@ -36,6 +37,8 @@ export default function PublicAttendance({
   churrasco: boolean;
 }) {
   const [lista, setLista] = useState(() => [...membros].sort(porNome));
+  // "Fernando Vilar" -> "Você quis dizer Fernando Villar?" antes de convidar.
+  const { conferir, caixa: caixaNomeParecido } = useNomeParecido(code);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
@@ -118,18 +121,22 @@ export default function PublicAttendance({
     });
 
   const convidarDeFora = (memberId: string, nome: string) =>
-    chamar("public_add_guest_partner", {
-      p_code: code,
-      p_member: memberId,
-      p_nome: nome,
-    });
+    conferir(nome, (n) =>
+      chamar("public_add_guest_partner", {
+        p_code: code,
+        p_member: memberId,
+        p_nome: n,
+      })
+    );
 
   const convidar = (nome: string, host: string) =>
-    chamar("public_add_guest", {
-      p_code: code,
-      p_nome: nome,
-      p_host: host,
-    });
+    conferir(nome, (n) =>
+      chamar("public_add_guest", {
+        p_code: code,
+        p_nome: n,
+        p_host: host,
+      })
+    );
 
   const marcarChurrasco = (memberId: string, sim: boolean) =>
     chamar("public_set_churrasco", {
@@ -254,6 +261,7 @@ export default function PublicAttendance({
 
   return (
     <div className="space-y-4">
+      {caixaNomeParecido}
       {lotado && (
         <div className="rounded-xl bg-amber-50 p-3 text-center ring-1 ring-amber-200">
           <p className="text-sm font-bold text-amber-800">
@@ -640,7 +648,9 @@ export default function PublicAttendance({
               setError("Escreva o nome de quem vai ao churrasco.");
               return;
             }
-            chamar("public_add_churrasco_guest", { p_code: code, p_nome: nome });
+            conferir(nome, (n) =>
+              chamar("public_add_churrasco_guest", { p_code: code, p_nome: n })
+            );
           }}
           className="rounded-xl bg-amber-50 p-3"
         >

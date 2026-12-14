@@ -5,6 +5,7 @@ import InviteBox from "@/components/InviteBox";
 import InviteLinkBox from "@/components/InviteLinkBox";
 import PainelMembros from "@/components/PainelMembros";
 import JuntarRepetidos from "@/components/JuntarRepetidos";
+import HistoricoJuncoes from "@/components/HistoricoJuncoes";
 
 export default async function MembersPage({
   params,
@@ -52,6 +53,16 @@ export default async function MembersPage({
     ? await supabase.rpc("membros_repetidos", { p_group: id })
     : { data: [] as any[] };
 
+  // Quem juntou o quê e quando (só o administrador lê, pela RLS).
+  const { data: juncoes } = isAdmin
+    ? await supabase
+        .from("membros_juncoes")
+        .select("id, manter_nome, feito_por_nome, feito_em, juntados")
+        .eq("group_id", id)
+        .order("feito_em", { ascending: false })
+        .limit(100)
+    : { data: [] as any[] };
+
   return (
     <div className="space-y-4">
       {isAdmin && <GroupNoticeForm groupId={id} />}
@@ -62,6 +73,7 @@ export default async function MembersPage({
       {isAdmin && <InviteBox groupId={id} />}
 
       {isAdmin && <JuntarRepetidos groupId={id} grupos={(repetidos ?? []) as any[]} />}
+      {isAdmin && <HistoricoJuncoes juncoes={(juncoes ?? []) as any[]} />}
 
       <PainelMembros
         groupId={id}
