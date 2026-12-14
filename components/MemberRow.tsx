@@ -285,10 +285,11 @@ export default function MemberRow({
         </div>
       )}
 
-      {canManage && !editing && !linked && (
+      {/* Convite só aparece para quem já tem e-mail. O aviso "Sem e-mail"
+          em todas as linhas poluía a lista: o e-mail entra pelo lápis ✎. */}
+      {canManage && !editing && !linked && member.email && (
         <div className={`mt-2 flex items-center gap-2 ${recuo}`}>
-          {member.email ? (
-            invited ? (
+          {invited ? (
               <span className="text-xs text-court-600">Convite enviado ✓</span>
             ) : (
               <button
@@ -298,14 +299,6 @@ export default function MemberRow({
               >
                 {pending ? "Enviando..." : "✉️ Convidar por e-mail"}
               </button>
-            )
-          ) : (
-            <button
-              onClick={() => setEditing(true)}
-              className="text-xs text-slate-400"
-            >
-              Sem e-mail — toque para adicionar e convidar
-            </button>
           )}
         </div>
       )}
