@@ -4,6 +4,7 @@ import GroupNoticeForm from "@/components/GroupNoticeForm";
 import InviteBox from "@/components/InviteBox";
 import InviteLinkBox from "@/components/InviteLinkBox";
 import PainelMembros from "@/components/PainelMembros";
+import JuntarRepetidos from "@/components/JuntarRepetidos";
 
 export default async function MembersPage({
   params,
@@ -44,6 +45,11 @@ export default async function MembersPage({
     ? await supabase.rpc("membros_sem_jogar", { p_group: id, p_dias: 60 })
     : { data: [] as any[] };
 
+  // Mesma pessoa cadastrada mais de uma vez (o banco agrupa pelo nome).
+  const { data: repetidos } = isAdmin
+    ? await supabase.rpc("membros_repetidos", { p_group: id })
+    : { data: [] as any[] };
+
   return (
     <div className="space-y-4">
       {isAdmin && <GroupNoticeForm groupId={id} />}
@@ -52,6 +58,8 @@ export default async function MembersPage({
       )}
       {isAdmin && <AddMemberForm groupId={id} />}
       {isAdmin && <InviteBox groupId={id} />}
+
+      {isAdmin && <JuntarRepetidos groupId={id} grupos={(repetidos ?? []) as any[]} />}
 
       <PainelMembros
         groupId={id}

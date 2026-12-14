@@ -138,6 +138,20 @@ export async function addPlayer(groupId: string, formData: FormData) {
   const email = String(formData.get("email") || "").trim().toLowerCase() || null;
   if (!name) return { error: "Informe ao menos o nome do jogador." };
 
+  // Mesmo nome já no grupo? Não cria outro: é a origem dos membros repetidos.
+  const chave = (t: string) =>
+    t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+  const { data: mesmos } = await supabase
+    .from("group_members")
+    .select("name, categoria")
+    .eq("group_id", groupId);
+  const igual = (mesmos ?? []).find((m: any) => chave(m.name ?? "") === chave(name));
+  if (igual) {
+    return {
+      error: `Já existe "${igual.name}" no grupo (${igual.categoria ?? "jogador"}). Use a busca em Membros para editar o cadastro dele. Se for outra pessoa, escreva também o sobrenome.`,
+    };
+  }
+
   let userId: string | null = null;
   if (email) {
     const { data: profile } = await supabase
@@ -465,4 +479,23 @@ export async function inviteEmails(
         "Não foi possível enviar os convites. Verifique o limite de e-mails ou a configuração de SMTP no Supabase.",
     };
   return { ok: true, sent, failed };
+}
+
+// Junta cadastros repetidos da mesma pessoa: presenças, pagamentos, duplas,
+// pneus, campeões e votos passam para "manter"; os outros são apagados.
+// Quem confere permissão e trata os conflitos é o banco (juntar_membros).
+export async function juntarMembros(groupId: string, manter: string, juntar: string[]) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("juntar_membros", {
+    p_group: groupId,
+    p_manter: manter,
+    p_juntar: juntar,
+  });
+  if (error) {
+    return { error: `Não consegui juntar os cadastros. Nada foi alterado. (${error.message})` };
+  }
+  const res = data as { ok?: boolean; error?: string; juntados?: number };
+  if (res?.error) return { error: res.error };
+  revalidatePath(`/app/groups/${groupId}/members`);
+  return { ok: true, juntados: res?.juntados ?? 0 };
 }
