@@ -49,7 +49,7 @@ export default async function TournamentDetail({
     await Promise.all([
       supabase
         .from("group_members")
-        .select("id, name, is_guest, profile:profiles(id, full_name, avatar_url)")
+        .select("id, name, is_guest, categoria, profile:profiles(id, full_name, avatar_url)")
         .eq("group_id", id)
         .eq("status", "active")
         .order("name", { ascending: true }),
@@ -239,6 +239,8 @@ export default async function TournamentDetail({
             members={membrosDoJogo.map((m: any) => ({
               id: m.id,
               name: m.name,
+              isGuest: m.is_guest,
+              categoria: m.categoria,
             }))}
             answers={answers}
             order={answerOrder}

@@ -25,7 +25,11 @@ export default function PublicAttendance({
   membros,
   capacity,
   churrasco,
+  titulo = "Lista de presença",
+  subtitulo,
 }: {
+  titulo?: string;
+  subtitulo?: string;
   code: string;
   membros: Membro[];
   capacity: number | null;
@@ -39,6 +43,13 @@ export default function PublicAttendance({
   // "lista" = uma linha por pessoa, com os botões. "duplas" = uma linha por
   // dupla, só para conferir (na lista cada dupla aparece duas vezes).
   const [vista, setVista] = useState<"lista" | "duplas">("lista");
+  const [copiado, setCopiado] = useState(false);
+  // Endereço da página só existe no navegador; lido depois de montar para o
+  // texto do servidor e o do celular serem iguais na primeira pintura.
+  const [endereco, setEndereco] = useState("");
+  useEffect(() => {
+    setEndereco(window.location.href.split("?")[0]);
+  }, []);
 
   useEffect(() => {
     if (localStorage.getItem(CHAVE_VISTA) === "duplas") setVista("duplas");
@@ -175,6 +186,36 @@ export default function PublicAttendance({
     .filter((m) => m.status === "yes" && !m.partner_id)
     .sort(porNome);
 
+  // Texto pronto para o grupo do WhatsApp: duplas numeradas e, embaixo, quem
+  // ainda procura parceiro. O *negrito* é o do WhatsApp.
+  function textoDasDuplas() {
+    const linhas = [`*${titulo}*`];
+    if (subtitulo) linhas.push(subtitulo);
+    linhas.push("", `*Duplas (${pares.length})*`);
+    pares.forEach((p, i) =>
+      linhas.push(`${i + 1}. ${p.a.name ?? "Atleta"} + ${p.nomeB}`)
+    );
+    if (semDupla.length) {
+      linhas.push("", `*Sem dupla (${semDupla.length})*`);
+      semDupla.forEach((m) => linhas.push(`• ${m.name ?? "Atleta"}`));
+    }
+    if (endereco) {
+      linhas.push("", `Confirme e escolha sua dupla: ${endereco}`);
+    }
+    return linhas.join("\n");
+  }
+
+  async function copiarDuplas() {
+    const texto = textoDasDuplas();
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      setError("Não consegui copiar. Use o botão do WhatsApp ao lado.");
+    }
+  }
+
   // Da visão de duplas, tocar em quem está sem par leva direto à linha dele
   // já com o seletor de dupla aberto.
   function irEscolherDupla(m: Membro) {
@@ -238,7 +279,11 @@ export default function PublicAttendance({
         </div>
         <div className="rounded-xl bg-slate-50 p-3">
           <p className="text-2xl font-black text-slate-700">{duplasFormadas}</p>
-          <p className="text-xs font-semibold text-slate-500">dupla(s)</p>
+          <p className="text-xs font-semibold text-slate-500">
+            {capacity && capacity >= 2
+              ? `de ${Math.floor(capacity / 2)} duplas`
+              : "dupla(s)"}
+          </p>
         </div>
         {churrasco && (
           <div className="rounded-xl bg-amber-50 p-3">
@@ -281,6 +326,25 @@ export default function PublicAttendance({
 
       {vista === "duplas" && (
         <div className="space-y-4">
+          {pares.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={copiarDuplas}
+                className="btn-ghost !py-2 text-sm"
+              >
+                {copiado ? "Copiado! ✓" : "📋 Copiar duplas"}
+              </button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(textoDasDuplas())}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary !py-2 text-center text-sm"
+              >
+                Mandar no WhatsApp
+              </a>
+            </div>
+          )}
           {pares.length === 0 ? (
             <p className="py-4 text-center text-sm text-slate-400">
               Nenhuma dupla formada ainda.

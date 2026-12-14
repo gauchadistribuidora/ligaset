@@ -1,0 +1,349 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import MemberRow from "@/components/MemberRow";
+import { CATEGORIAS, CATEGORIA_LABEL, shortDate } from "@/lib/format";
+import { definirCategoriaEmLote } from "@/app/actions/groups";
+
+type SemJogar = {
+  member_id: string;
+  nome: string | null;
+  categoria: string;
+  ultima_presenca: string | null;
+  dias_sem_jogar: number;
+};
+
+const CHAVE_FILTRO = "ligaset:membros:filtro";
+
+// Lista de membros com filtro por categoria, seleção para mudar a categoria
+// de vários de uma vez e a sugestão de quem parou de jogar.
+export default function PainelMembros({
+  groupId,
+  isAdmin,
+  membros,
+  visitas,
+  semJogar,
+}: {
+  groupId: string;
+  isAdmin: boolean;
+  membros: any[];
+  visitas: Record<string, number>;
+  semJogar: SemJogar[];
+}) {
+  const [filtro, setFiltro] = useState<string>("todas");
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [destino, setDestino] = useState<string>("mensalista");
+  const [pending, start] = useTransition();
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [verSugestao, setVerSugestao] = useState(false);
+
+  // O filtro escolhido vale até a pessoa trocar, mesmo saindo da tela.
+  useEffect(() => {
+    const salvo = localStorage.getItem(CHAVE_FILTRO);
+    if (salvo && (salvo === "todas" || CATEGORIA_LABEL[salvo])) setFiltro(salvo);
+  }, []);
+
+  function trocarFiltro(v: string) {
+    setFiltro(v);
+    localStorage.setItem(CHAVE_FILTRO, v);
+  }
+
+  const cat = (m: any) => m.categoria ?? "jogador";
+  const visiveis = useMemo(
+    () => membros.filter((m) => filtro === "todas" || cat(m) === filtro),
+    [membros, filtro]
+  );
+
+  const fixos = visiveis.filter((m) => m.status === "active" && !m.is_guest);
+  const convidados = visiveis.filter((m) => m.status === "active" && m.is_guest);
+  const inativos = visiveis.filter((m) => m.status !== "active");
+
+  // Quem pode entrar no lote: o dono do grupo fica de fora (o banco também barra).
+  const selecionaveis = visiveis.filter((m) => m.role !== "owner");
+  const todosMarcados =
+    selecionaveis.length > 0 && selecionaveis.every((m) => marcados.has(m.id));
+
+  function marcar(id: string, sim: boolean) {
+    setMarcados((atual) => {
+      const novo = new Set(atual);
+      if (sim) novo.add(id);
+      else novo.delete(id);
+      return novo;
+    });
+  }
+
+  function marcarTodos(sim: boolean) {
+    setMarcados((atual) => {
+      const novo = new Set(atual);
+      for (const m of selecionaveis) {
+        if (sim) novo.add(m.id);
+        else novo.delete(m.id);
+      }
+      return novo;
+    });
+  }
+
+  function aplicar(ids: string[], categoria: string, depois?: () => void) {
+    setAviso(null);
+    start(async () => {
+      const res = await definirCategoriaEmLote(groupId, ids, categoria);
+      if (res?.error) {
+        setAviso({ tipo: "erro", texto: res.error });
+        return;
+      }
+      setAviso({
+        tipo: "ok",
+        texto: `${res.alterados} membro(s) agora são ${CATEGORIA_LABEL[categoria]}.${
+          res.pulados ? ` ${res.pulados} ficaram como estavam (dono do grupo).` : ""
+        }`,
+      });
+      depois?.();
+    });
+  }
+
+  const linha = (m: any) => (
+    <MemberRow
+      key={m.id}
+      groupId={groupId}
+      member={m}
+      canManage={isAdmin}
+      isOwnerRow={m.role === "owner"}
+      visitas={visitas[m.id] ?? 0}
+      selecionado={marcados.has(m.id)}
+      onSelecionar={isAdmin && m.role !== "owner" ? (s) => marcar(m.id, s) : undefined}
+    />
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Resumo e filtro: cada etiqueta mostra só aquela categoria. */}
+      <div className="card space-y-2">
+        <p className="text-xs font-semibold text-slate-500">
+          Categorias — toque para filtrar
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => trocarFiltro("todas")}
+            className={`chip ${
+              filtro === "todas"
+                ? "bg-slate-800 text-white"
+                : "bg-white text-slate-600 ring-1 ring-slate-200"
+            }`}
+          >
+            Todas · {membros.length}
+          </button>
+          {CATEGORIAS.map((c) => {
+            const total = membros.filter((m) => cat(m) === c.valor).length;
+            return (
+              <button
+                key={c.valor}
+                type="button"
+                onClick={() => trocarFiltro(c.valor)}
+                className={`chip ${c.cor} ${
+                  filtro === c.valor ? "ring-2 ring-slate-800" : ""
+                }`}
+              >
+                {c.rotulo} · {total}
+              </button>
+            );
+          })}
+        </div>
+        {isAdmin && (
+          <ul className="space-y-0.5 pt-1 text-xs text-slate-400">
+            {CATEGORIAS.map((c) => (
+              <li key={c.valor}>
+                <strong className="text-slate-500">{c.rotulo}:</strong> {c.ajuda}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Sugestão de Inativo: quem não confirma presença há mais de 60 dias,
+          nem para o próximo jogo. Só sugere; quem decide é o admin. */}
+      {isAdmin && semJogar.length > 0 && (
+        <div className="card space-y-2 !bg-amber-50 ring-1 ring-amber-200">
+          <button
+            type="button"
+            onClick={() => setVerSugestao((v) => !v)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <span className="text-sm font-bold text-amber-800">
+              💤 {semJogar.length} sem jogar há mais de 60 dias
+            </span>
+            <span className="text-xs font-semibold text-amber-700">
+              {verSugestao ? "fechar" : "ver"}
+            </span>
+          </button>
+          {verSugestao && (
+            <>
+              <p className="text-xs text-amber-700">
+                Não confirmaram presença em nenhum jogo nos últimos 60 dias,
+                nem no próximo. Marcar como Inativo tira das listas de jogo e da
+                mensalidade; o histórico fica.
+              </p>
+              <ul className="divide-y divide-amber-100">
+                {semJogar.map((s) => (
+                  <li key={s.member_id} className="flex items-center gap-2 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold text-slate-800">
+                        {s.nome ?? "Sem nome"}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {s.ultima_presenca
+                          ? `Último jogo: ${shortDate(s.ultima_presenca)} · ${s.dias_sem_jogar} dias`
+                          : `Nunca confirmou presença · no grupo há ${s.dias_sem_jogar} dias`}
+                        {" · "}
+                        {CATEGORIA_LABEL[s.categoria] ?? "Jogador"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => aplicar([s.member_id], "inativo")}
+                      className="shrink-0 rounded-lg bg-white px-2 py-1.5 text-xs font-bold text-amber-800 ring-1 ring-amber-300"
+                    >
+                      Inativo
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  if (
+                    !confirm(
+                      `Marcar os ${semJogar.length} como Inativo? Eles saem das listas de jogo e da mensalidade. Dá para trazer de volta trocando a categoria.`
+                    )
+                  )
+                    return;
+                  aplicar(
+                    semJogar.map((s) => s.member_id),
+                    "inativo"
+                  );
+                }}
+                className="btn-primary w-full !py-2 text-sm"
+              >
+                {pending ? "Salvando..." : `Marcar os ${semJogar.length} como Inativo`}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {aviso && (
+        <p
+          className={`rounded-xl px-3 py-2 text-sm ${
+            aviso.tipo === "ok"
+              ? "bg-court-50 text-court-700"
+              : "bg-rose-50 text-rose-600"
+          }`}
+        >
+          {aviso.texto}
+        </p>
+      )}
+
+      {isAdmin && selecionaveis.length > 0 && (
+        <label className="flex items-center gap-2 px-1 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={todosMarcados}
+            onChange={(e) => marcarTodos(e.target.checked)}
+            className="h-5 w-5 accent-court-600"
+          />
+          Selecionar {filtro === "todas" ? "todos" : `todos os ${CATEGORIA_LABEL[filtro]}`} ({selecionaveis.length})
+        </label>
+      )}
+
+      {visiveis.length === 0 && (
+        <p className="px-1 py-6 text-center text-sm text-slate-400">
+          Ninguém na categoria {CATEGORIA_LABEL[filtro]} ainda.
+        </p>
+      )}
+
+      {fixos.length > 0 && (
+        <>
+          <h3 className="px-1 font-bold text-slate-800">👥 Membros ({fixos.length})</h3>
+          <div className="card divide-y divide-slate-100 !p-0">{fixos.map(linha)}</div>
+        </>
+      )}
+
+      {convidados.length > 0 && (
+        <>
+          <h3 className="!mt-6 px-1 font-bold text-slate-800">
+            🙋 Membros convidados ({convidados.length})
+          </h3>
+          <p className="px-1 text-xs text-slate-400">
+            Entraram pelo link de um jogo. Cada convite vale para aquele jogo:
+            para voltar, precisam ser convidados de novo. Mudar para Jogador,
+            Mensalista ou Avulso torna a pessoa membro fixo do grupo.
+          </p>
+          <div className="card divide-y divide-slate-100 !p-0">{convidados.map(linha)}</div>
+        </>
+      )}
+
+      {isAdmin && inativos.length > 0 && (
+        <details className="px-1" open={filtro === "inativo"}>
+          <summary className="cursor-pointer text-xs font-semibold text-slate-400">
+            💤 {inativos.length} inativo(s) — clique para ver
+          </summary>
+          <p className="mt-2 text-xs text-slate-400">
+            Pararam de ir ou saíram do grupo. Não pagam mensalidade e não
+            aparecem nas listas de jogo, mas o pagamento e o histórico continuam
+            no caixa e nos relatórios. Para trazer de volta, troque a categoria.
+          </p>
+          <div className="card mt-2 divide-y divide-slate-100 !p-0">{inativos.map(linha)}</div>
+        </details>
+      )}
+
+      <p className="px-1 text-xs text-slate-400">
+        Basta nome e telefone para cadastrar. Adicione um e-mail e use
+        “Convidar” quando quiser dar acesso ao app.
+      </p>
+
+      {/* Barra do lote: fica presa acima do menu de baixo enquanto houver
+          alguém marcado. Espaço extra embaixo para ela não cobrir a lista. */}
+      {isAdmin && marcados.size > 0 && (
+        <>
+          <div className="h-24" />
+          <div className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 px-4">
+            <div className="mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl bg-slate-900 p-3 text-white shadow-lg">
+              <span className="text-sm font-bold">{marcados.size} marcado(s)</span>
+              <select
+                value={destino}
+                onChange={(e) => setDestino(e.target.value)}
+                aria-label="Nova categoria"
+                className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-sm text-slate-800"
+              >
+                {CATEGORIAS.map((c) => (
+                  <option key={c.valor} value={c.valor}>
+                    {c.rotulo}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  aplicar(Array.from(marcados), destino, () => setMarcados(new Set()))
+                }
+                className="rounded-lg bg-court-500 px-3 py-1.5 text-sm font-bold"
+              >
+                {pending ? "..." : "Aplicar"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarcados(new Set())}
+                className="text-xs text-slate-300 underline"
+              >
+                limpar
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

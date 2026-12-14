@@ -75,6 +75,8 @@ export default async function ConfirmarPage({
         membros={payload.members ?? []}
         capacity={payload.capacity ?? null}
         churrasco={!!payload.churrasco}
+        titulo={t.name}
+        subtitulo={`${t.group} • ${shortDate(t.date)}`}
       />
     </Moldura>
   );

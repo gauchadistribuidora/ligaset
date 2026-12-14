@@ -1,6 +1,6 @@
 import { getGroupContext } from "@/lib/data";
 import { financeSummary } from "@/lib/finance";
-import { brl, monthLabel, shortDate } from "@/lib/format";
+import { brl, CATEGORIA_LABEL, monthLabel, shortDate } from "@/lib/format";
 import { PageHeader, Stat } from "@/components/ui";
 import PdfButton from "@/components/PdfButton";
 import { notFound } from "next/navigation";
@@ -15,6 +15,15 @@ export default async function FinanceReportPage({
   if (!isAdmin) notFound();
 
   const s = await financeSummary(supabase, id);
+  // Quanto entrou por categoria do membro. O banco soma (financeiro_por_categoria).
+  const { data: porCategoria } = await supabase.rpc("financeiro_por_categoria", {
+    p_group: id,
+  });
+  const cats = ((porCategoria ?? []) as any[]).map((c) => ({
+    ...c,
+    total: Number(c.mensalidade_recebido) + Number(c.jogo_recebido),
+  }));
+  const somaCats = cats.reduce((t, c) => t + c.total, 0);
 
   return (
     <div className="space-y-5">
@@ -45,6 +54,46 @@ export default async function FinanceReportPage({
           {s.pendingCount + s.overdueCount} mensalidade(s) pendente(s)/vencida(s) —{" "}
           {brl(s.pendingAmount)} a receber.
         </p>
+
+        <section>
+          <h3 className="mb-2 font-bold text-slate-800">Por categoria</h3>
+          <div className="card !p-0 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-slate-400">
+                <tr className="border-b border-slate-100">
+                  <th className="py-2 pl-4 text-left font-medium">Categoria</th>
+                  <th className="text-right font-medium">Mensalidade</th>
+                  <th className="text-right font-medium">Jogos</th>
+                  <th className="text-right font-medium">Este mês</th>
+                  <th className="py-2 pr-4 text-right font-medium">A receber</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {cats.map((c) => (
+                  <tr key={c.categoria} className="border-b border-slate-50 last:border-0">
+                    <td className="py-2 pl-4 text-slate-700">
+                      {CATEGORIA_LABEL[c.categoria] ?? c.categoria}
+                      <span className="text-xs text-slate-400"> · {c.pessoas}</span>
+                    </td>
+                    <td className="text-right">{brl(Number(c.mensalidade_recebido))}</td>
+                    <td className="text-right">{brl(Number(c.jogo_recebido))}</td>
+                    <td className="text-right font-semibold text-court-600">
+                      {brl(Number(c.recebido_no_mes))}
+                    </td>
+                    <td className="py-2 pr-4 text-right text-amber-600">
+                      {brl(Number(c.a_receber))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-1 px-1 text-xs text-slate-400">
+            Recebido em cobranças, sem o churrasco: {brl(somaCats)}. Vale a
+            categoria ATUAL de cada pessoa — quem mudou de categoria leva o
+            histórico junto.
+          </p>
+        </section>
 
         <section>
           <h3 className="mb-2 font-bold text-slate-800">

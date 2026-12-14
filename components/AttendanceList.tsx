@@ -13,7 +13,12 @@ import {
 import { createGuestInvite } from "@/app/actions/guests";
 import { brl } from "@/lib/format";
 
-type Member = { id: string; name: string | null; isGuest?: boolean | null };
+type Member = {
+  id: string;
+  name: string | null;
+  isGuest?: boolean | null;
+  categoria?: string | null;
+};
 
 export default function AttendanceList({
   groupId,
@@ -749,10 +754,22 @@ Pix: ${
                 >
                   {m.name ?? "Sem nome"}
                 </p>
-                {m.isGuest && (
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    convidado
+                {/* Para o admin: quem paga o jogo (avulso e convidado). Os
+                    demais só veem a marca de convidado, como antes. */}
+                {isAdmin && (m.categoria === "avulso" || m.categoria === "convidado") ? (
+                  <p
+                    className={`text-[11px] font-semibold uppercase tracking-wide ${
+                      m.categoria === "avulso" ? "text-sky-600" : "text-amber-600"
+                    }`}
+                  >
+                    {m.categoria === "avulso" ? "avulso" : "convidado"} · paga o jogo
                   </p>
+                ) : (
+                  m.isGuest && (
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      convidado
+                    </p>
+                  )
                 )}
                 {partners[m.id] ? (
                   <p className="break-words text-xs font-semibold text-court-600">

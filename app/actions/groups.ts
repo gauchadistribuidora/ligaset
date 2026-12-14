@@ -299,6 +299,40 @@ export async function definirCategoria(
   return { ok: true };
 }
 
+// A mesma troca de categoria para vários membros de uma vez (classificar o
+// grupo inteiro um por um ninguém termina).
+export async function definirCategoriaEmLote(
+  groupId: string,
+  memberIds: string[],
+  categoria: string
+) {
+  if (!CATEGORIAS_VALIDAS.includes(categoria)) {
+    return { error: "Categoria desconhecida. Atualize a página e tente de novo." };
+  }
+  const ids = Array.from(new Set(memberIds)).filter(Boolean);
+  if (!ids.length) return { error: "Marque pelo menos um membro." };
+  const supabase = await createClient();
+  const patch: Record<string, unknown> = { categoria };
+  if (["jogador", "mensalista", "avulso"].includes(categoria)) {
+    patch.is_guest = false;
+  }
+  const { data, error } = await supabase
+    .from("group_members")
+    .update(patch)
+    .in("id", ids)
+    .eq("group_id", groupId)
+    .neq("role", "owner")
+    .select("id");
+  if (error) {
+    return { error: `Não consegui salvar as categorias. Tente de novo. (${error.message})` };
+  }
+  if (!data?.length) {
+    return { error: "Só o administrador do grupo pode mudar a categoria." };
+  }
+  revalidatePath(`/app/groups/${groupId}/members`);
+  return { ok: true, alterados: data.length, pulados: ids.length - data.length };
+}
+
 // Tirar alguem do grupo nunca pode mexer no que ja aconteceu: pagamento,
 // presenca, pneu e jogo disputado valem por si. Quem tem historico e
 // ARQUIVADO — some das listas, mas continua no caixa e nos relatorios. So quem

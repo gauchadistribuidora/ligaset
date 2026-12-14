@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Avatar } from "@/components/ui";
 import ImageUpload from "@/components/ImageUpload";
 import { CATEGORIAS, CATEGORIA_LABEL } from "@/lib/format";
@@ -21,6 +21,8 @@ export default function MemberRow({
   canManage,
   isOwnerRow,
   visitas = 0,
+  selecionado,
+  onSelecionar,
 }: {
   groupId: string;
   member: any;
@@ -29,6 +31,9 @@ export default function MemberRow({
   // Quantas vezes o convidado já confirmou presença — ajuda a decidir se vale
   // chamar para membro.
   visitas?: number;
+  // Seleção para mudar a categoria em lote (só aparece quando informada).
+  selecionado?: boolean;
+  onSelecionar?: (marcado: boolean) => void;
 }) {
   const [pending, start] = useTransition();
   const [invited, setInvited] = useState(false);
@@ -40,6 +45,12 @@ export default function MemberRow({
   const [email, setEmail] = useState(member.email || "");
   const [categoria, setCategoria] = useState<string>(member.categoria || "jogador");
   const [admin, setAdmin] = useState(member.role === "admin");
+
+  // Depois de uma troca em lote a página recarrega os dados: a etiqueta
+  // acompanha o que veio do banco.
+  useEffect(() => {
+    setCategoria(member.categoria || "jogador");
+  }, [member.categoria]);
 
   const corCategoria =
     CATEGORIAS.find((c) => c.valor === categoria)?.cor ?? "bg-slate-100 text-slate-600";
@@ -94,6 +105,15 @@ export default function MemberRow({
   return (
     <div className="px-4 py-3">
       <div className="flex items-center gap-3">
+        {onSelecionar && (
+          <input
+            type="checkbox"
+            checked={!!selecionado}
+            onChange={(e) => onSelecionar(e.target.checked)}
+            aria-label={`Selecionar ${member.name || "membro"}`}
+            className="h-5 w-5 shrink-0 accent-court-600"
+          />
+        )}
         <Avatar
           name={displayName}
           url={member.avatar_url || member.profile?.avatar_url}
@@ -103,7 +123,7 @@ export default function MemberRow({
           {/* O nome leva ao perfil: presença, pneus, parcerias e financeiro. */}
           <Link
             href={`/app/groups/${groupId}/atleta/${member.id}`}
-            className="truncate font-semibold hover:text-court-600"
+            className="block truncate font-semibold hover:text-court-600"
           >
             {displayName}
           </Link>
