@@ -102,9 +102,13 @@ export default function MemberRow({
     });
   }
 
+  // Recuo da segunda linha (botões, convite): alinha com o nome, depois da
+  // caixa de seleção e da foto.
+  const recuo = onSelecionar ? "pl-[84px]" : "pl-[52px]";
+
   return (
     <div className="px-4 py-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {onSelecionar && (
           <input
             type="checkbox"
@@ -123,11 +127,11 @@ export default function MemberRow({
           {/* O nome leva ao perfil: presença, pneus, parcerias e financeiro. */}
           <Link
             href={`/app/groups/${groupId}/atleta/${member.id}`}
-            className="block truncate font-semibold hover:text-court-600"
+            className="block break-words font-semibold leading-tight hover:text-court-600"
           >
             {displayName}
           </Link>
-          <p className="truncate text-xs text-slate-400">
+          <p className="break-words text-xs text-slate-400">
             {member.phone || member.email || "sem contato"}
             {linked && " · no app"}
             {canManage && member.role === "owner" && " · Dono"}
@@ -136,7 +140,9 @@ export default function MemberRow({
         </div>
 
         {canManage ? (
-          <div className="flex items-center gap-1">
+          // Botões numa linha própria, embaixo do nome: lado a lado com ele,
+          // o nome era cortado no celular ("Fabrício El...").
+          <div className={`flex basis-full items-center gap-1 ${recuo}`}>
             {/* Categoria = quem paga o quê. Admin virou uma marcação à parte
                 (no lápis), porque o admin também é mensalista, avulso etc. */}
             <select
@@ -152,6 +158,7 @@ export default function MemberRow({
                 </option>
               ))}
             </select>
+            <span className="flex-1" />
             <button
               onClick={() => setEditing((v) => !v)}
               className="rounded-lg px-2 py-1 text-xs text-slate-500"
@@ -250,7 +257,7 @@ export default function MemberRow({
       )}
 
       {canManage && !editing && !linked && (
-        <div className="mt-2 flex items-center gap-2 pl-[52px]">
+        <div className={`mt-2 flex items-center gap-2 ${recuo}`}>
           {member.email ? (
             invited ? (
               <span className="text-xs text-court-600">Convite enviado ✓</span>

@@ -15,6 +15,19 @@ type SemJogar = {
 
 const CHAVE_FILTRO = "ligaset:membros:filtro";
 
+// Ordem da lista: quem paga primeiro. Dentro de cada categoria, A–Z.
+const ORDEM: Record<string, number> = {
+  mensalista: 1,
+  avulso: 2,
+  jogador: 3,
+  convidado: 4,
+  inativo: 5,
+};
+
+// Busca sem acento e sem maiúscula: "fabricio" acha "Fabrício".
+const semAcento = (t: string) =>
+  t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 // Lista de membros com filtro por categoria, seleção para mudar a categoria
 // de vários de uma vez e a sugestão de quem parou de jogar.
 export default function PainelMembros({
@@ -36,6 +49,7 @@ export default function PainelMembros({
   const [pending, start] = useTransition();
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [verSugestao, setVerSugestao] = useState(false);
+  const [busca, setBusca] = useState("");
 
   // O filtro escolhido vale até a pessoa trocar, mesmo saindo da tela.
   useEffect(() => {
@@ -49,14 +63,52 @@ export default function PainelMembros({
   }
 
   const cat = (m: any) => m.categoria ?? "jogador";
+  const termo = semAcento(busca.trim());
   const visiveis = useMemo(
-    () => membros.filter((m) => filtro === "todas" || cat(m) === filtro),
-    [membros, filtro]
+    () =>
+      membros
+        .filter((m) => filtro === "todas" || cat(m) === filtro)
+        .filter(
+          (m) =>
+            !termo ||
+            semAcento(
+              `${m.name ?? ""} ${m.profile?.full_name ?? ""} ${m.phone ?? ""} ${m.email ?? ""}`
+            ).includes(termo) ||
+            (m.phone ?? "").replace(/\D/g, "").includes(termo.replace(/\D/g, "") || "~")
+        )
+        .sort(
+          (a, b) =>
+            (ORDEM[cat(a)] ?? 9) - (ORDEM[cat(b)] ?? 9) ||
+            (a.name ?? "").localeCompare(b.name ?? "", "pt-BR")
+        ),
+    [membros, filtro, termo]
   );
 
   const fixos = visiveis.filter((m) => m.status === "active" && !m.is_guest);
   const convidados = visiveis.filter((m) => m.status === "active" && m.is_guest);
   const inativos = visiveis.filter((m) => m.status !== "active");
+
+  // Subtítulos dentro da lista de membros: "Mensalistas (12)", "Avulsos (5)"...
+  const comSubtitulos = (lista: any[]) => {
+    const saida: React.ReactNode[] = [];
+    let atual = "";
+    for (const m of lista) {
+      if (cat(m) !== atual) {
+        atual = cat(m);
+        const n = lista.filter((x) => cat(x) === atual).length;
+        saida.push(
+          <p
+            key={`t-${atual}`}
+            className="bg-slate-50 px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500"
+          >
+            {CATEGORIA_LABEL[atual] ?? atual} ({n})
+          </p>
+        );
+      }
+      saida.push(linha(m));
+    }
+    return saida;
+  };
 
   // Quem pode entrar no lote: o dono do grupo fica de fora (o banco também barra).
   const selecionaveis = visiveis.filter((m) => m.role !== "owner");
@@ -116,6 +168,34 @@ export default function PainelMembros({
 
   return (
     <div className="space-y-4">
+      {/* Busca: digitar parte do nome (ou do telefone) e já editar. */}
+      <div className="relative">
+        <input
+          type="text"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="🔎 Buscar membro pelo nome ou telefone..."
+          className="input pr-10"
+          aria-label="Buscar membro"
+        />
+        {busca && (
+          <button
+            type="button"
+            onClick={() => setBusca("")}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400"
+            aria-label="Limpar busca"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+      {termo && (
+        <p className="-mt-2 px-1 text-xs text-slate-500">
+          {visiveis.length} encontrado(s) para &quot;{busca.trim()}&quot;
+          {filtro !== "todas" && ` em ${CATEGORIA_LABEL[filtro]}`}
+        </p>
+      )}
+
       {/* Resumo e filtro: cada etiqueta mostra só aquela categoria. */}
       <div className="card space-y-2">
         <p className="text-xs font-semibold text-slate-500">
@@ -259,14 +339,18 @@ export default function PainelMembros({
 
       {visiveis.length === 0 && (
         <p className="px-1 py-6 text-center text-sm text-slate-400">
-          Ninguém na categoria {CATEGORIA_LABEL[filtro]} ainda.
+          {termo
+            ? "Ninguém com esse nome. Confira a grafia ou limpe o filtro de categoria."
+            : `Ninguém na categoria ${CATEGORIA_LABEL[filtro]} ainda.`}
         </p>
       )}
 
       {fixos.length > 0 && (
         <>
           <h3 className="px-1 font-bold text-slate-800">👥 Membros ({fixos.length})</h3>
-          <div className="card divide-y divide-slate-100 !p-0">{fixos.map(linha)}</div>
+          <div className="card divide-y divide-slate-100 overflow-hidden !p-0">
+            {comSubtitulos(fixos)}
+          </div>
         </>
       )}
 
@@ -285,17 +369,17 @@ export default function PainelMembros({
       )}
 
       {isAdmin && inativos.length > 0 && (
-        <details className="px-1" open={filtro === "inativo"}>
-          <summary className="cursor-pointer text-xs font-semibold text-slate-400">
-            💤 {inativos.length} inativo(s) — clique para ver
-          </summary>
-          <p className="mt-2 text-xs text-slate-400">
+        <>
+          <h3 className="!mt-6 px-1 font-bold text-slate-800">
+            💤 Inativos ({inativos.length})
+          </h3>
+          <p className="px-1 text-xs text-slate-400">
             Pararam de ir ou saíram do grupo. Não pagam mensalidade e não
             aparecem nas listas de jogo, mas o pagamento e o histórico continuam
             no caixa e nos relatórios. Para trazer de volta, troque a categoria.
           </p>
-          <div className="card mt-2 divide-y divide-slate-100 !p-0">{inativos.map(linha)}</div>
-        </details>
+          <div className="card divide-y divide-slate-100 !p-0">{inativos.map(linha)}</div>
+        </>
       )}
 
       <p className="px-1 text-xs text-slate-400">
