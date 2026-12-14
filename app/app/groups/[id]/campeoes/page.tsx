@@ -4,6 +4,8 @@ import { PageHeader, EmptyState } from "@/components/ui";
 import { shortDate } from "@/lib/format";
 import NovoCampeao from "@/components/NovoCampeao";
 import ExcluirCampeao from "@/components/ExcluirCampeao";
+import EditarCampeao from "@/components/EditarCampeao";
+import CopiarCampeoes from "@/components/CopiarCampeoes";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +64,35 @@ export default async function CampeoesPage({
       titulos[chave].n += 1;
     }
   }
+  // Campeões por edição: "1º Torneio: Fulano/Beltrano · Data: 14/12/2026",
+  // do primeiro ao último. Título sem edição vai depois, pela data.
+  const nomeDe = (m: any, livre: string | null) => m?.name ?? livre ?? null;
+  const dupla = (c: any) =>
+    [nomeDe(c.p1, c.nome1), nomeDe(c.p2, c.nome2)].filter(Boolean).join("/");
+  const dataBR = (d: string | null) =>
+    d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : null;
+  const porEdicao = [...linhas].sort((a, b) => {
+    if (a.edicao && b.edicao) return a.edicao - b.edicao;
+    if (a.edicao) return -1;
+    if (b.edicao) return 1;
+    return String(a.event_date ?? "").localeCompare(String(b.event_date ?? ""));
+  });
+  const rotulo = (c: any) => (c.edicao ? `${c.edicao}º Torneio` : c.titulo);
+  const textoWhats = [
+    `🏆 *Mural dos campeões — ${group.name}*`,
+    ...porEdicao.map((c) =>
+      [
+        "",
+        `*${rotulo(c)}:* ${dupla(c)}${c.categoria ? ` (${c.categoria})` : ""}`,
+        dataBR(c.event_date) ? `Data: ${dataBR(c.event_date)}` : null,
+      ]
+        .filter((l) => l !== null)
+        .join("\n")
+    ),
+  ].join("\n");
+  const proximaEdicao =
+    Math.max(0, ...linhas.map((c) => Number(c.edicao) || 0)) + 1;
+
   const ranking = Object.values(titulos)
     .sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"))
     .slice(0, 5);
@@ -74,7 +105,36 @@ export default async function CampeoesPage({
         back={`/app/groups/${id}`}
       />
 
-      {isAdmin && <NovoCampeao groupId={id} atletas={atletas ?? []} />}
+      {isAdmin && (
+        <NovoCampeao
+          groupId={id}
+          atletas={atletas ?? []}
+          proximaEdicao={proximaEdicao}
+        />
+      )}
+
+      {linhas.length > 0 && (
+        <section className="card space-y-3">
+          <p className="font-bold text-slate-800">📜 Campeões por edição</p>
+          <ol className="divide-y divide-slate-50">
+            {porEdicao.map((c) => (
+              <li key={c.id} className="py-2 text-sm">
+                <p className="break-words">
+                  <strong className="text-slate-900">{rotulo(c)}:</strong>{" "}
+                  <span className="font-semibold text-court-700">{dupla(c)}</span>
+                  {c.categoria && (
+                    <span className="text-slate-400"> ({c.categoria})</span>
+                  )}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Data: {dataBR(c.event_date) ?? "sem data"}
+                </p>
+              </li>
+            ))}
+          </ol>
+          <CopiarCampeoes texto={textoWhats} />
+        </section>
+      )}
 
       {ranking.length > 1 && (
         <section className="card">
@@ -118,9 +178,14 @@ export default async function CampeoesPage({
             <div className="space-y-3">
               {porAno[ano].map((c) => (
                 <article key={c.id} className="card">
-                  <div className="flex items-start gap-3">
+                  <div className="flex flex-wrap items-start gap-3">
                     <span className="text-2xl leading-none">🏆</span>
                     <div className="min-w-0 flex-1">
+                      {c.edicao && (
+                        <p className="text-xs font-bold uppercase tracking-wide text-amber-600">
+                          {c.edicao}º Torneio
+                        </p>
+                      )}
                       <p className="font-bold text-slate-900">{c.titulo}</p>
                       <p className="text-xs text-slate-400">
                         {c.event_date ? shortDate(c.event_date) : "Sem data"}
@@ -144,7 +209,27 @@ export default async function CampeoesPage({
                       )}
                     </div>
                     {isAdmin && (
-                      <ExcluirCampeao groupId={id} campeaoId={c.id} />
+                      <div className="flex shrink-0 items-center gap-1">
+                        <ExcluirCampeao groupId={id} campeaoId={c.id} />
+                      </div>
+                    )}
+                    {isAdmin && (
+                      <EditarCampeao
+                        groupId={id}
+                        atletas={atletas ?? []}
+                        campeao={{
+                          id: c.id,
+                          titulo: c.titulo,
+                          edicao: c.edicao ?? null,
+                          event_date: c.event_date ?? null,
+                          categoria: c.categoria ?? null,
+                          observacao: c.observacao ?? null,
+                          p1: c.p1,
+                          nome1: c.nome1 ?? null,
+                          p2: c.p2,
+                          nome2: c.nome2 ?? null,
+                        }}
+                      />
                     )}
                   </div>
                 </article>
