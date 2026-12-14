@@ -56,6 +56,8 @@ export async function updateSettings(groupId: string, formData: FormData) {
   const capacity = capacityRaw ? Math.max(0, Number(capacityRaw)) || null : null;
   const guestRaw = String(formData.get("guest_fee") || "").trim();
   const guest_fee = guestRaw ? Number(guestRaw) || null : null;
+  const avulsoRaw = String(formData.get("avulso_fee") || "").trim();
+  const avulso_fee = avulsoRaw ? Number(avulsoRaw) || null : null;
   const players_can_score = formData.get("players_can_score") === "on";
   const pneu_enabled = formData.get("pneu_enabled") === "on";
   const confirmations_enabled = formData.get("confirmations_enabled") === "on";
@@ -71,6 +73,7 @@ export async function updateSettings(groupId: string, formData: FormData) {
       pix_city,
       capacity,
       guest_fee,
+      avulso_fee,
       players_can_score,
       pneu_enabled,
       confirmations_enabled,
@@ -259,6 +262,41 @@ export async function updateMember(
     .eq("id", memberId);
   if (error) throw new Error(error.message);
   revalidatePath(`/app/groups/${groupId}/members`);
+}
+
+// Muda a categoria do membro (quem paga o quê). Convidado que passa a
+// jogador, mensalista ou avulso vira membro fixo: sai da lista de convidados
+// e passa a aparecer em todos os jogos. "Inativo" arquiva (o banco cuida de
+// manter categoria e situação juntas).
+const CATEGORIAS_VALIDAS = ["jogador", "mensalista", "avulso", "convidado", "inativo"];
+
+export async function definirCategoria(
+  groupId: string,
+  memberId: string,
+  categoria: string
+) {
+  if (!CATEGORIAS_VALIDAS.includes(categoria)) {
+    return { error: "Categoria desconhecida. Atualize a página e tente de novo." };
+  }
+  const supabase = await createClient();
+  const patch: Record<string, unknown> = { categoria };
+  if (["jogador", "mensalista", "avulso"].includes(categoria)) {
+    patch.is_guest = false;
+  }
+  const { data, error } = await supabase
+    .from("group_members")
+    .update(patch)
+    .eq("id", memberId)
+    .eq("group_id", groupId)
+    .select("id");
+  if (error) {
+    return { error: `Não consegui salvar a categoria. Tente de novo. (${error.message})` };
+  }
+  if (!data?.length) {
+    return { error: "Só o administrador do grupo pode mudar a categoria." };
+  }
+  revalidatePath(`/app/groups/${groupId}/members`);
+  return { ok: true };
 }
 
 // Tirar alguem do grupo nunca pode mexer no que ja aconteceu: pagamento,

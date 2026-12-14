@@ -15,22 +15,25 @@ export async function generateMonthlyCharges(
 
   const { data: settings } = await supabase
     .from("group_settings")
-    .select("monthly_fee, due_day")
+    .select("monthly_fee, avulso_fee, due_day")
     .eq("group_id", groupId)
     .single();
 
   const amount = Number(settings?.monthly_fee || 0);
+  const valorAvulso = Number(settings?.avulso_fee || 0);
   const dueDay = Number(settings?.due_day || 10);
   const dueDate = `${month}-${String(dueDay).padStart(2, "0")}`;
 
-  // Convidado não paga mensalidade: ele entra pelo link de presença e é
-  // cobrado pela quadra do dia.
+  // Quem paga mensalidade: jogador (ainda não classificado) e mensalista
+  // pagam a cheia; avulso paga a reduzida. Convidado e inativo não pagam
+  // mensalidade — convidado paga por jogo, quando confirma.
   const { data: members } = await supabase
     .from("group_members")
-    .select("id")
+    .select("id, categoria")
     .eq("group_id", groupId)
     .eq("status", "active")
-    .eq("is_guest", false);
+    .eq("is_guest", false)
+    .in("categoria", ["jogador", "mensalista", "avulso"]);
 
   // Quem já tem a mensalidade do mês fica de fora. Não dá para usar
   // ON CONFLICT aqui: o índice único de mensalidade é parcial (só vale quando
@@ -44,12 +47,18 @@ export async function generateMonthlyCharges(
     .is("tournament_id", null);
   const jaTem = new Set((existentes ?? []).map((p) => p.member_id));
 
-  const rows = (members ?? [])
-    .filter((m) => !jaTem.has(m.id))
+  const faltando = (members ?? []).filter((m) => !jaTem.has(m.id));
+  // Avulso sem valor configurado não ganha cobrança de R$ 0: fica de fora e a
+  // tela avisa para preencher em Configurações.
+  const semValorAvulso = valorAvulso > 0
+    ? 0
+    : faltando.filter((m) => m.categoria === "avulso").length;
+  const rows = faltando
+    .filter((m) => m.categoria !== "avulso" || valorAvulso > 0)
     .map((m) => ({
       group_id: groupId,
       member_id: m.id,
-      amount,
+      amount: m.categoria === "avulso" ? valorAvulso : amount,
       reference_month: referenceMonth,
       due_date: dueDate,
       status: "pending" as const,
@@ -62,7 +71,15 @@ export async function generateMonthlyCharges(
   }
 
   revalidatePath(`/app/groups/${groupId}/payments`);
-  return { ok: true, criadas: rows.length, valor: amount };
+  const avulsos = rows.filter((r) => r.amount === valorAvulso && valorAvulso !== amount).length;
+  return {
+    ok: true,
+    criadas: rows.length,
+    valor: amount,
+    avulsos: valorAvulso !== amount ? avulsos : 0,
+    valorAvulso,
+    semValorAvulso,
+  };
 }
 
 // Inclui UMA cobrança manual para um jogador.

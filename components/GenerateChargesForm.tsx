@@ -21,6 +21,9 @@ export default function GenerateChargesForm({ groupId }: { groupId: string }) {
     mes: string;
     criadas: number;
     valor: number;
+    avulsos: number;
+    valorAvulso: number;
+    semValorAvulso: number;
     code?: string;
   } | null>(null);
 
@@ -58,12 +61,26 @@ export default function GenerateChargesForm({ groupId }: { groupId: string }) {
           <div className="rounded-xl bg-court-50 p-3">
             <p className="text-sm font-semibold text-court-700">
               {feito.criadas > 0
-                ? `${feito.criadas} mensalidade(s) de ${brl(feito.valor)} criadas`
+                ? feito.avulsos > 0
+                  ? `${feito.criadas} mensalidade(s) criadas: ${
+                      feito.criadas - feito.avulsos
+                    } de ${brl(feito.valor)} e ${feito.avulsos} de avulso (${brl(
+                      feito.valorAvulso
+                    )})`
+                  : `${feito.criadas} mensalidade(s) de ${brl(feito.valor)} criadas`
                 : "Todo mundo já tinha a mensalidade deste mês"}
             </p>
             <p className="text-xs text-slate-500">
-              {monthLabel(`${feito.mes}-01`)} · convidados não entram na conta
+              {monthLabel(`${feito.mes}-01`)} · convidados e inativos não
+              entram na conta
             </p>
+            {feito.semValorAvulso > 0 && (
+              <p className="mt-1 text-xs font-semibold text-amber-700">
+                {feito.semValorAvulso} avulso(s) ficaram sem cobrança: preencha a
+                &quot;Mensalidade do avulso&quot; em Configurações e gere de
+                novo.
+              </p>
+            )}
           </div>
 
           {link ? (
@@ -140,6 +157,9 @@ export default function GenerateChargesForm({ groupId }: { groupId: string }) {
                   mes,
                   criadas: res?.criadas ?? 0,
                   valor: res?.valor ?? 0,
+                  avulsos: res?.avulsos ?? 0,
+                  valorAvulso: res?.valorAvulso ?? 0,
+                  semValorAvulso: res?.semValorAvulso ?? 0,
                 });
             });
           }}
@@ -156,8 +176,8 @@ export default function GenerateChargesForm({ groupId }: { groupId: string }) {
           </button>
           <p className="text-xs text-slate-400">
             Usa o valor e o dia de vencimento das configurações do grupo. Quem
-            já tem a mensalidade do mês não recebe outra, e convidados ficam de
-            fora.
+            já tem a mensalidade do mês não recebe outra. Avulso paga a
+            mensalidade reduzida; convidados e inativos ficam de fora.
           </p>
         </form>
       )}

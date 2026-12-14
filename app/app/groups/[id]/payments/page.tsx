@@ -207,6 +207,8 @@ export default async function PaymentsPage({
                   ? "Churrasco"
                   : p.kind === "convidado"
                   ? "Convidado"
+                  : p.kind === "avulso"
+                  ? "Jogo avulso"
                   : monthLabel(p.reference_month)
               }
               titulo={
@@ -214,6 +216,8 @@ export default async function PaymentsPage({
                   ? "🍖 Churrasco — pagar com Pix"
                   : p.kind === "convidado"
                   ? "🙋 Quadra do convidado — pagar com Pix"
+                  : p.kind === "avulso"
+                  ? "🎾 Jogo avulso — pagar com Pix"
                   : `Mensalidade ${monthLabel(p.reference_month)}`
               }
             />

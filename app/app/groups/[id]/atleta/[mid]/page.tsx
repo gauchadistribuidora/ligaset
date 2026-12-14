@@ -209,6 +209,8 @@ export default async function AtletaPage({
                       ? "Churrasco"
                       : p.kind === "convidado"
                       ? "Quadra de convidado"
+                      : p.kind === "avulso"
+                      ? "Jogo (avulso)"
                       : monthLabel(p.reference_month)}
                   </span>
                   <span

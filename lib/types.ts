@@ -42,6 +42,7 @@ export interface GroupSettings {
   default_game_format: number;
   tie_break: boolean;
   monthly_fee: number;
+  avulso_fee?: number | null;
   due_day: number;
   pix_key: string | null;
 }

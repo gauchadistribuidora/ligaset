@@ -183,6 +183,22 @@ export default async function SettingsPage({
           />
         </div>
         <div>
+          <label className="label">Mensalidade do avulso (R$)</label>
+          <input
+            name="avulso_fee"
+            type="number"
+            step="0.01"
+            min={0}
+            defaultValue={settings?.avulso_fee ?? ""}
+            placeholder="Ex: 50,00"
+            className="input"
+          />
+          <p className="mt-1 text-xs text-slate-400">
+            Mensalidade reduzida de quem é Avulso. Além dela, o avulso paga o
+            valor do convidado em cada jogo que confirma.
+          </p>
+        </div>
+        <div>
           <label className="label">Valor da quadra para convidado (R$)</label>
           <input
             name="guest_fee"
@@ -195,6 +211,7 @@ export default async function SettingsPage({
           />
           <p className="mt-1 text-xs text-slate-400">
             Aparece no convite que o atleta manda para o amigo, junto do Pix.
+            É cobrado em cada jogo confirmado de quem é Convidado ou Avulso.
           </p>
         </div>
         <div>

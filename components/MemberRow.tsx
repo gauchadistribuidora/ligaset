@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Avatar } from "@/components/ui";
 import ImageUpload from "@/components/ImageUpload";
-import { ROLE_LABEL } from "@/lib/format";
+import { CATEGORIAS, CATEGORIA_LABEL } from "@/lib/format";
 import {
+  definirCategoria,
   updateMember,
   removeMember,
   invitePlayer,
@@ -37,6 +38,37 @@ export default function MemberRow({
   const [name, setName] = useState(member.name || "");
   const [phone, setPhone] = useState(member.phone || "");
   const [email, setEmail] = useState(member.email || "");
+  const [categoria, setCategoria] = useState<string>(member.categoria || "jogador");
+  const [admin, setAdmin] = useState(member.role === "admin");
+
+  const corCategoria =
+    CATEGORIAS.find((c) => c.valor === categoria)?.cor ?? "bg-slate-100 text-slate-600";
+
+  function mudarCategoria(nova: string) {
+    const antes = categoria;
+    setCategoria(nova);
+    setMsg(null);
+    start(async () => {
+      const res = await definirCategoria(groupId, member.id, nova);
+      if (res?.error) {
+        setCategoria(antes);
+        setMsg(res.error);
+      }
+    });
+  }
+
+  function mudarAdmin(sim: boolean) {
+    setAdmin(sim);
+    setMsg(null);
+    start(async () => {
+      try {
+        await updateMember(groupId, member.id, { role: sim ? "admin" : "player" });
+      } catch (e: any) {
+        setAdmin(!sim);
+        setMsg(`Não consegui mudar o administrador. Tente de novo. (${e?.message ?? e})`);
+      }
+    });
+  }
 
   const displayName = member.name || member.profile?.full_name || "Jogador";
   const linked = !!member.user_id;
@@ -78,23 +110,27 @@ export default function MemberRow({
           <p className="truncate text-xs text-slate-400">
             {member.phone || member.email || "sem contato"}
             {linked && " · no app"}
+            {canManage && member.role === "owner" && " · Dono"}
+            {canManage && admin && member.role !== "owner" && " · Admin"}
           </p>
         </div>
 
-        {canManage && !isOwnerRow ? (
+        {canManage ? (
           <div className="flex items-center gap-1">
+            {/* Categoria = quem paga o quê. Admin virou uma marcação à parte
+                (no lápis), porque o admin também é mensalista, avulso etc. */}
             <select
-              defaultValue={member.role}
+              value={categoria}
               disabled={pending}
-              onChange={(e) =>
-                start(async () => {
-                  await updateMember(groupId, member.id, { role: e.target.value });
-                })
-              }
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
+              onChange={(e) => mudarCategoria(e.target.value)}
+              aria-label="Categoria do membro"
+              className={`rounded-lg border-0 px-2 py-1 text-xs font-semibold ${corCategoria}`}
             >
-              <option value="player">Jogador</option>
-              <option value="admin">Admin</option>
+              {CATEGORIAS.map((c) => (
+                <option key={c.valor} value={c.valor}>
+                  {c.rotulo}
+                </option>
+              ))}
             </select>
             <button
               onClick={() => setEditing((v) => !v)}
@@ -103,6 +139,7 @@ export default function MemberRow({
             >
               ✎
             </button>
+            {!isOwnerRow && (
             <button
               disabled={pending}
               onClick={() => {
@@ -120,23 +157,17 @@ export default function MemberRow({
             >
               ✕
             </button>
+            )}
           </div>
         ) : (
-          <span
-            className={`chip ${
-              member.is_guest
-                ? "bg-amber-100 text-amber-700"
-                : "bg-slate-100 text-slate-600"
-            }`}
-            title={
-              member.is_guest
-                ? `Convidado • ${visitas} presença(s)`
-                : undefined
-            }
-          >
-            {member.is_guest
-              ? `Convidado${visitas ? ` · ${visitas}` : ""}`
-              : ROLE_LABEL[member.role]}
+          <span className={`chip ${corCategoria}`}>
+            {CATEGORIA_LABEL[categoria] ?? "Jogador"}
+            {categoria === "convidado" && visitas ? ` · ${visitas}` : ""}
+            {member.role === "owner"
+              ? " · Dono"
+              : member.role === "admin"
+              ? " · Admin"
+              : ""}
           </span>
         )}
       </div>
@@ -152,6 +183,22 @@ export default function MemberRow({
             label="Foto do jogador"
             onSave={setPlayerAvatar.bind(null, groupId, member.id)}
           />
+          {!isOwnerRow && (
+            <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                checked={admin}
+                disabled={pending}
+                onChange={(e) => mudarAdmin(e.target.checked)}
+              />
+              <span>
+                <strong>Administrador do grupo</strong>
+                <span className="block text-xs text-slate-400">
+                  Pode lançar placar, cobrar e mudar membros.
+                </span>
+              </span>
+            </label>
+          )}
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}

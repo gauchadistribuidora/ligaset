@@ -184,5 +184,6 @@ function origem(p: any) {
   const nome = p.member?.name || "Atleta";
   if (p.kind === "churrasco") return `${nome} — churrasco`;
   if (p.kind === "convidado") return `${nome} — quadra de convidado`;
+  if (p.kind === "avulso") return `${nome} — jogo avulso`;
   return `${nome} — mensalidade ${monthLabel(p.reference_month)}`;
 }

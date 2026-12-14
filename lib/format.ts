@@ -72,6 +72,48 @@ export const ROLE_LABEL: Record<string, string> = {
   player: "Jogador",
 };
 
+// Categoria do membro: diz quem paga o quê. Separada do papel (admin), porque
+// o admin também é mensalista, avulso etc. Regras de cobrança em
+// supabase/migrations/0049_categoria_do_membro.sql.
+export const CATEGORIAS = [
+  {
+    valor: "jogador",
+    rotulo: "Jogador",
+    cor: "bg-slate-100 text-slate-600",
+    ajuda: "Ainda não classificado. Paga como mensalista.",
+  },
+  {
+    valor: "mensalista",
+    rotulo: "Mensalista",
+    cor: "bg-court-100 text-court-700",
+    ajuda: "Mensalidade cheia, não paga por jogo.",
+  },
+  {
+    valor: "avulso",
+    rotulo: "Avulso",
+    cor: "bg-sky-100 text-sky-700",
+    ajuda: "Mensalidade reduzida + valor do convidado em cada jogo.",
+  },
+  {
+    valor: "convidado",
+    rotulo: "Convidado",
+    cor: "bg-amber-100 text-amber-700",
+    ajuda: "Sem mensalidade, paga o valor do jogo quando vai.",
+  },
+  {
+    valor: "inativo",
+    rotulo: "Inativo",
+    cor: "bg-slate-200 text-slate-500",
+    ajuda: "Parou de ir. Não paga e sai das listas de jogo.",
+  },
+] as const;
+
+export type Categoria = (typeof CATEGORIAS)[number]["valor"];
+
+export const CATEGORIA_LABEL: Record<string, string> = Object.fromEntries(
+  CATEGORIAS.map((c) => [c.valor, c.rotulo])
+);
+
 export const MODALITY_LABEL: Record<string, string> = {
   beach: "Beach Tennis",
   padel: "Padel",
