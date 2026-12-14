@@ -501,3 +501,18 @@ export async function juntarMembros(groupId: string, manter: string, juntar: str
   revalidatePath(`/app/groups/${groupId}/members`);
   return { ok: true, juntados: res?.juntados ?? 0 };
 }
+
+// "Não é a mesma pessoa": o par sai da lista de nomes parecidos para sempre.
+export async function marcarDiferentes(groupId: string, a: string, b: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("membros_marcar_diferentes", {
+    p_group: groupId,
+    p_a: a,
+    p_b: b,
+  });
+  if (error) return { error: `Não consegui guardar. Tente de novo. (${error.message})` };
+  const res = data as { ok?: boolean; error?: string };
+  if (res?.error) return { error: res.error };
+  revalidatePath(`/app/groups/${groupId}/members`);
+  return { ok: true };
+}

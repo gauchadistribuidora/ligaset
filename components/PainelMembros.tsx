@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import MemberRow from "@/components/MemberRow";
 import { CATEGORIAS, CATEGORIA_LABEL, brl, shortDate } from "@/lib/format";
-import { definirCategoriaEmLote } from "@/app/actions/groups";
+import { definirCategoriaEmLote, juntarMembros } from "@/app/actions/groups";
 
 type SemJogar = {
   member_id: string;
@@ -44,6 +44,7 @@ export default function PainelMembros({
   isAdmin,
   membros,
   visitas,
+  jogos = {},
   semJogar,
   nomeGrupo = "Grupo",
   mensalidade = 0,
@@ -53,6 +54,7 @@ export default function PainelMembros({
   isAdmin: boolean;
   membros: any[];
   visitas: Record<string, number>;
+  jogos?: Record<string, { presencas: number; ultimo: string | null; proximo: string | null }>;
   semJogar: SemJogar[];
   nomeGrupo?: string;
   mensalidade?: number;
@@ -66,6 +68,9 @@ export default function PainelMembros({
   const [verSugestao, setVerSugestao] = useState(false);
   const [busca, setBusca] = useState("");
   const [copiado, setCopiado] = useState(false);
+  // Juntar os marcados: abre a caixa para escolher qual cadastro fica.
+  const [juntando, setJuntando] = useState(false);
+  const [ficaLote, setFicaLote] = useState<string | null>(null);
 
   // O filtro escolhido vale até a pessoa trocar, mesmo saindo da tela.
   useEffect(() => {
@@ -217,6 +222,39 @@ export default function PainelMembros({
     });
   }
 
+  const marcadosLista = membros.filter((m) => marcados.has(m.id));
+
+  function abrirJuntar() {
+    // Sugestão de quem fica: quem tem conta no app, depois quem jogou mais.
+    const sugerido = [...marcadosLista].sort(
+      (a, b) =>
+        Number(!!b.user_id) - Number(!!a.user_id) ||
+        (visitas[b.id] ?? 0) - (visitas[a.id] ?? 0)
+    )[0];
+    setFicaLote(sugerido?.id ?? null);
+    setJuntando(true);
+  }
+
+  function confirmarJuntar() {
+    if (!ficaLote) return;
+    const outros = marcadosLista.filter((m) => m.id !== ficaLote).map((m) => m.id);
+    const nomeFica = marcadosLista.find((m) => m.id === ficaLote)?.name ?? "";
+    setAviso(null);
+    start(async () => {
+      const res = await juntarMembros(groupId, ficaLote, outros);
+      setJuntando(false);
+      if (res.error) {
+        setAviso({ tipo: "erro", texto: `Não juntei: ${res.error}` });
+        return;
+      }
+      setMarcados(new Set());
+      setAviso({
+        tipo: "ok",
+        texto: `${outros.length + 1} cadastros viraram "${nomeFica}". Pagamentos não foram alterados. ✓`,
+      });
+    });
+  }
+
   const linha = (m: any) => (
     <MemberRow
       key={m.id}
@@ -225,6 +263,7 @@ export default function PainelMembros({
       canManage={isAdmin}
       isOwnerRow={m.role === "owner"}
       visitas={visitas[m.id] ?? 0}
+      jogos={jogos[m.id]}
       selecionado={marcados.has(m.id)}
       onSelecionar={isAdmin && m.role !== "owner" ? (s) => marcar(m.id, s) : undefined}
     />
@@ -501,6 +540,16 @@ export default function PainelMembros({
               >
                 {pending ? "..." : "Aplicar"}
               </button>
+              {marcados.size >= 2 && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={abrirJuntar}
+                  className="rounded-lg bg-violet-500 px-3 py-1.5 text-sm font-bold"
+                >
+                  🔁 Juntar
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setMarcados(new Set())}
@@ -511,6 +560,63 @@ export default function PainelMembros({
             </div>
           </div>
         </>
+      )}
+      {juntando && marcadosLista.length >= 2 && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center">
+          <div className="max-h-[85vh] w-full max-w-sm space-y-3 overflow-auto rounded-2xl bg-white p-4 shadow-xl">
+            <p className="text-base font-bold text-slate-800">
+              🔁 Juntar {marcadosLista.length} cadastros em um só
+            </p>
+            <p className="text-xs text-slate-500">
+              Use só se for a <strong>mesma pessoa</strong>. Escolha o nome que
+              fica: presenças, duplas, pneus e títulos dos outros passam para ele.
+              Pagamentos, entradas e saídas não são alterados.
+            </p>
+            <ul className="space-y-2">
+              {marcadosLista.map((m) => (
+                <li key={m.id}>
+                  <label className="flex items-start gap-2 rounded-xl p-2 ring-1 ring-slate-200">
+                    <input
+                      type="radio"
+                      name="fica-lote"
+                      checked={ficaLote === m.id}
+                      onChange={() => setFicaLote(m.id)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600"
+                    />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="block break-words font-semibold text-slate-800">
+                        {m.name || m.profile?.full_name || "Sem nome"}
+                        {ficaLote === m.id && (
+                          <span className="ml-1 text-xs text-violet-600">· fica</span>
+                        )}
+                      </span>
+                      <span className="block text-xs text-slate-400">
+                        {CATEGORIA_LABEL[cat(m)] ?? cat(m)} · {visitas[m.id] ?? 0} jogo(s)
+                        {jogos[m.id]?.ultimo ? ` · último ${shortDate(jogos[m.id]!.ultimo)}` : ""}
+                        {m.user_id ? " · no app" : ""}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={pending || !ficaLote}
+              onClick={confirmarJuntar}
+              className="btn-primary w-full !py-2 text-sm"
+            >
+              {pending ? "Juntando..." : "Juntar"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setJuntando(false)}
+              className="w-full text-center text-xs text-slate-500 underline"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

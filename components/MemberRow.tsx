@@ -21,6 +21,7 @@ export default function MemberRow({
   canManage,
   isOwnerRow,
   visitas = 0,
+  jogos,
   selecionado,
   onSelecionar,
 }: {
@@ -31,6 +32,8 @@ export default function MemberRow({
   // Quantas vezes o convidado já confirmou presença — ajuda a decidir se vale
   // chamar para membro.
   visitas?: number;
+  // Último jogo (data em que confirmou presença) e quantos jogos no total.
+  jogos?: { presencas: number; ultimo: string | null; proximo: string | null };
   // Seleção para mudar a categoria em lote (só aparece quando informada).
   selecionado?: boolean;
   onSelecionar?: (marcado: boolean) => void;
@@ -155,6 +158,10 @@ export default function MemberRow({
             {linked && " · no app"}
             {canManage && member.role === "owner" && " · Dono"}
             {canManage && admin && member.role !== "owner" && " · Admin"}
+          </p>
+          {/* Letras miúdas: ajuda a decidir quem marcar como Inativo. */}
+          <p className="text-[11px] leading-tight text-slate-400">
+            {textoUltimoJogo(jogos)}
           </p>
         </div>
 
@@ -306,4 +313,37 @@ export default function MemberRow({
       {msg && <p className="mt-2 px-1 text-xs text-rose-500">{msg}</p>}
     </div>
   );
+}
+
+// "Último jogo 10/dez · há 4 dias · 13 jogos" / "Confirmado para 17/dez" /
+// "Nunca jogou".
+function textoUltimoJogo(
+  j?: { presencas: number; ultimo: string | null; proximo: string | null }
+) {
+  if (!j || (!j.ultimo && !j.proximo)) return "Nunca jogou";
+  const partes: string[] = [];
+  if (j.ultimo) {
+    const d = new Date(j.ultimo + "T00:00:00");
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const dias = Math.round((hoje.getTime() - d.getTime()) / 86400000);
+    const data = d.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+      ...(d.getFullYear() !== hoje.getFullYear() ? { year: "numeric" } : {}),
+    });
+    partes.push(
+      `Último jogo ${data} · ${
+        dias === 0 ? "hoje" : dias === 1 ? "ontem" : `há ${dias} dias`
+      }`
+    );
+  }
+  if (j.proximo) {
+    const d = new Date(j.proximo + "T00:00:00");
+    partes.push(
+      `confirmado ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}`
+    );
+  }
+  partes.push(`${j.presencas} ${j.presencas === 1 ? "jogo" : "jogos"}`);
+  return partes.join(" · ");
 }

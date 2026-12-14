@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
+import CampoConvidado from "@/components/CampoConvidado";
 import { useNomeParecido } from "@/components/NomeParecido";
 
 type Membro = {
@@ -120,8 +121,13 @@ export default function PublicAttendance({
       p_partner: partnerId,
     });
 
-  const convidarDeFora = (memberId: string, nome: string) =>
-    conferir(nome, (n) =>
+  // `direto`: o nome veio da lista de cadastros, não precisa perguntar
+  // "você quis dizer".
+  const seguir = (nome: string, direto: boolean, enviar: (n: string) => void) =>
+    direto ? enviar(nome) : conferir(nome, enviar);
+
+  const convidarDeFora = (memberId: string, nome: string, direto = false) =>
+    seguir(nome, direto, (n) =>
       chamar("public_add_guest_partner", {
         p_code: code,
         p_member: memberId,
@@ -129,8 +135,8 @@ export default function PublicAttendance({
       })
     );
 
-  const convidar = (nome: string, host: string) =>
-    conferir(nome, (n) =>
+  const convidar = (nome: string, host: string, direto = false) =>
+    seguir(nome, direto, (n) =>
       chamar("public_add_guest", {
         p_code: code,
         p_nome: n,
@@ -561,16 +567,11 @@ export default function PublicAttendance({
                             setError("Escreva o nome do convidado.");
                             return;
                           }
-                          convidarDeFora(m.id, nome);
+                          convidarDeFora(m.id, nome, fd.get("convidado_escolhido") === "1");
                         }}
                         className="flex gap-2 pt-1"
                       >
-                        <input
-                          name="convidado"
-                          placeholder="Nome do convidado"
-                          maxLength={60}
-                          className="input flex-1"
-                        />
+                        <CampoConvidado code={code} name="convidado" />
                         <button
                           disabled={pending}
                           className="btn-primary shrink-0 !px-3 !py-2 text-xs"
@@ -601,7 +602,7 @@ export default function PublicAttendance({
             setError("Diga quem está trazendo o convidado.");
             return;
           }
-          convidar(nome, host);
+          convidar(nome, host, fd.get("convidado_escolhido") === "1");
         }}
         className="rounded-xl bg-court-50 p-3"
       >
@@ -609,12 +610,7 @@ export default function PublicAttendance({
           🙋 Vai levar um convidado?
         </p>
         <div className="mt-2 space-y-2">
-          <input
-            name="convidado"
-            placeholder="Nome do convidado"
-            maxLength={60}
-            className="input"
-          />
+          <CampoConvidado code={code} name="convidado" />
           <select name="host" defaultValue="" className="input">
             <option value="" disabled>
               Quem está trazendo?

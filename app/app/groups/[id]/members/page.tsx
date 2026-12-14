@@ -6,6 +6,7 @@ import InviteLinkBox from "@/components/InviteLinkBox";
 import PainelMembros from "@/components/PainelMembros";
 import JuntarRepetidos from "@/components/JuntarRepetidos";
 import HistoricoJuncoes from "@/components/HistoricoJuncoes";
+import NomesParecidos from "@/components/NomesParecidos";
 
 export default async function MembersPage({
   params,
@@ -25,15 +26,14 @@ export default async function MembersPage({
     .is("juntado_a", null)
     .order("name", { ascending: true });
 
-  // Quantas vezes cada um já confirmou presença (conta as vindas do convidado).
-  const { data: presencas } = await supabase
-    .from("attendance")
-    .select("member_id")
-    .eq("group_id", id)
-    .eq("status", "yes");
+  // Presenças e último jogo de cada um: o banco soma (a lista de presenças
+  // passa de mil linhas e o Supabase corta nesse número).
+  const { data: ultimos } = await supabase.rpc("membros_ultimo_jogo", { p_group: id });
   const visitas: Record<string, number> = {};
-  for (const a of presencas ?? []) {
-    visitas[a.member_id] = (visitas[a.member_id] ?? 0) + 1;
+  const jogos: Record<string, { presencas: number; ultimo: string | null; proximo: string | null }> = {};
+  for (const u of (ultimos ?? []) as any[]) {
+    visitas[u.member_id] = u.presencas;
+    jogos[u.member_id] = { presencas: u.presencas, ultimo: u.ultimo_jogo, proximo: u.proximo_jogo };
   }
 
   // Ordem alfabética de verdade: localeCompare respeita acento.
@@ -51,6 +51,11 @@ export default async function MembersPage({
   // Mesma pessoa cadastrada mais de uma vez (o banco agrupa pelo nome).
   const { data: repetidos } = isAdmin
     ? await supabase.rpc("membros_repetidos", { p_group: id })
+    : { data: [] as any[] };
+
+  // Nomes escritos diferente que podem ser a mesma pessoa (só sugestão).
+  const { data: parecidos } = isAdmin
+    ? await supabase.rpc("membros_parecidos", { p_group: id })
     : { data: [] as any[] };
 
   // Quem juntou o quê e quando (só o administrador lê, pela RLS).
@@ -73,6 +78,7 @@ export default async function MembersPage({
       {isAdmin && <InviteBox groupId={id} />}
 
       {isAdmin && <JuntarRepetidos groupId={id} grupos={(repetidos ?? []) as any[]} />}
+      {isAdmin && <NomesParecidos groupId={id} pares={(parecidos ?? []) as any[]} />}
       {isAdmin && <HistoricoJuncoes juncoes={(juncoes ?? []) as any[]} />}
 
       <PainelMembros
@@ -80,6 +86,7 @@ export default async function MembersPage({
         isAdmin={isAdmin}
         membros={ordenados}
         visitas={visitas}
+        jogos={jogos}
         semJogar={(semJogar ?? []) as any[]}
         nomeGrupo={group.name ?? "Grupo"}
         mensalidade={Number((settings as any)?.monthly_fee ?? 0)}
