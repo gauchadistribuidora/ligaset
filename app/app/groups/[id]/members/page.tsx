@@ -20,6 +20,8 @@ export default async function MembersPage({
       "id, role, status, categoria, name, phone, email, user_id, avatar_url, is_guest, profile:profiles(id, full_name, email, avatar_url)"
     )
     .eq("group_id", id)
+    // Repetido já juntado fica guardado (por causa dos pagamentos), fora da lista.
+    .is("juntado_a", null)
     .order("name", { ascending: true });
 
   // Quantas vezes cada um já confirmou presença (conta as vindas do convidado).

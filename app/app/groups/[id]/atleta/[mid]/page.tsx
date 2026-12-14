@@ -37,6 +37,15 @@ export default async function AtletaPage({
   const souEu = euMembro?.id === mid;
   const podeVerFinanceiro = isAdmin || souEu;
 
+  // Cadastros repetidos que foram juntados a este: os pagamentos continuam
+  // neles, intactos, e aparecem aqui só para leitura.
+  const { data: juntados } = await supabase
+    .from("group_members")
+    .select("id")
+    .eq("group_id", id)
+    .eq("juntado_a", mid);
+  const idsFinanceiro = [mid, ...(juntados ?? []).map((j: any) => j.id)];
+
   const [
     { data: tours },
     { data: respostas },
@@ -68,7 +77,7 @@ export default async function AtletaPage({
           .from("payments")
           .select("amount, status, reference_month, kind, paid_at")
           .eq("group_id", id)
-          .eq("member_id", mid)
+          .in("member_id", idsFinanceiro)
           .order("reference_month", { ascending: false })
       : { data: [] as any[] },
   ]);

@@ -481,8 +481,10 @@ export async function inviteEmails(
   return { ok: true, sent, failed };
 }
 
-// Junta cadastros repetidos da mesma pessoa: presenças, pagamentos, duplas,
-// pneus, campeões e votos passam para "manter"; os outros são apagados.
+// Junta cadastros repetidos da mesma pessoa: presenças, duplas, pneus,
+// campeões e votos passam para "manter". Pagamentos NUNCA são alterados: o
+// repetido que tem pagamento fica arquivado (juntado_a) com eles; sem
+// pagamento, é apagado.
 // Quem confere permissão e trata os conflitos é o banco (juntar_membros).
 export async function juntarMembros(groupId: string, manter: string, juntar: string[]) {
   const supabase = await createClient();

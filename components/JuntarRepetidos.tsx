@@ -68,7 +68,7 @@ export default function JuntarRepetidos({
     const nomeFica = g.membros.find((m) => m.id === manter)?.name ?? g.nome;
     if (
       !confirm(
-        `Juntar ${juntar.length + 1} cadastros de "${nomeFica}" em um só? Presenças, pagamentos, duplas e pneus passam para o cadastro que fica. Os outros somem da lista.`
+        `Juntar ${juntar.length + 1} cadastros de "${nomeFica}" em um só? Presenças, duplas e pneus passam para o cadastro que fica. Pagamentos não são alterados. Os outros somem da lista.`
       )
     )
       return;
@@ -138,8 +138,8 @@ export default function JuntarRepetidos({
         <>
           <p className="text-xs text-violet-700">
             A mesma pessoa cadastrada mais de uma vez. Escolha qual cadastro fica
-            (●) e toque em Juntar: presenças, pagamentos, duplas, pneus e títulos
-            passam para ele. Nada é perdido. Desmarque quem for outra pessoa.
+            (●) e toque em Juntar: presenças, duplas, pneus e títulos
+            passam para ele. Pagamentos, entradas e saídas não são alterados: o cadastro repetido que tem pagamento fica guardado com eles, do jeito que foram lançados. Desmarque quem for outra pessoa.
           </p>
 
           {obvios.length > 0 && (
