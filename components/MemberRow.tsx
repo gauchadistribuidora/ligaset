@@ -82,6 +82,13 @@ export default function MemberRow({
   }
 
   const displayName = member.name || member.profile?.full_name || "Jogador";
+
+  // Telefone vira link do WhatsApp. Número brasileiro sem DDI ganha o 55.
+  const digitos = (member.phone ?? "").replace(/\D/g, "");
+  const whats =
+    digitos.length >= 10
+      ? `https://wa.me/${digitos.length <= 11 ? `55${digitos}` : digitos}`
+      : null;
   const linked = !!member.user_id;
 
   function invite() {
@@ -132,7 +139,19 @@ export default function MemberRow({
             {displayName}
           </Link>
           <p className="break-words text-xs text-slate-400">
-            {member.phone || member.email || "sem contato"}
+            {whats ? (
+              <a
+                href={whats}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-court-600 underline-offset-2 hover:underline"
+                aria-label={`Chamar ${displayName} no WhatsApp`}
+              >
+                💬 {member.phone}
+              </a>
+            ) : (
+              member.phone || member.email || "sem contato"
+            )}
             {linked && " · no app"}
             {canManage && member.role === "owner" && " · Dono"}
             {canManage && admin && member.role !== "owner" && " · Admin"}
@@ -158,6 +177,16 @@ export default function MemberRow({
                 </option>
               ))}
             </select>
+            {categoria === "inativo" && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => mudarCategoria("jogador")}
+                className="whitespace-nowrap rounded-lg bg-court-50 px-2 py-1 text-xs font-bold text-court-700"
+              >
+                ↩ Reativar
+              </button>
+            )}
             <span className="flex-1" />
             <button
               onClick={() => setEditing((v) => !v)}

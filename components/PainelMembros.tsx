@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import MemberRow from "@/components/MemberRow";
-import { CATEGORIAS, CATEGORIA_LABEL, shortDate } from "@/lib/format";
+import { CATEGORIAS, CATEGORIA_LABEL, brl, shortDate } from "@/lib/format";
 import { definirCategoriaEmLote } from "@/app/actions/groups";
 
 type SemJogar = {
@@ -24,6 +24,18 @@ const ORDEM: Record<string, number> = {
   inativo: 5,
 };
 
+// Plural do subtítulo e do texto do WhatsApp.
+const PLURAL: Record<string, string> = {
+  mensalista: "Mensalistas",
+  avulso: "Avulsos",
+  jogador: "Jogadores",
+  convidado: "Convidados",
+  inativo: "Inativos",
+};
+
+// Sem telefone de verdade (menos de 8 dígitos) = não dá para chamar no WhatsApp.
+const semTelefone = (m: any) => (m.phone ?? "").replace(/\D/g, "").length < 8;
+
 // Busca sem acento e sem maiúscula: "fabricio" acha "Fabrício".
 const semAcento = (t: string) =>
   t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -36,12 +48,18 @@ export default function PainelMembros({
   membros,
   visitas,
   semJogar,
+  nomeGrupo = "Grupo",
+  mensalidade = 0,
+  mensalidadeAvulso = 0,
 }: {
   groupId: string;
   isAdmin: boolean;
   membros: any[];
   visitas: Record<string, number>;
   semJogar: SemJogar[];
+  nomeGrupo?: string;
+  mensalidade?: number;
+  mensalidadeAvulso?: number;
 }) {
   const [filtro, setFiltro] = useState<string>("todas");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
@@ -50,11 +68,13 @@ export default function PainelMembros({
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [verSugestao, setVerSugestao] = useState(false);
   const [busca, setBusca] = useState("");
+  const [copiado, setCopiado] = useState(false);
 
   // O filtro escolhido vale até a pessoa trocar, mesmo saindo da tela.
   useEffect(() => {
     const salvo = localStorage.getItem(CHAVE_FILTRO);
-    if (salvo && (salvo === "todas" || CATEGORIA_LABEL[salvo])) setFiltro(salvo);
+    if (salvo && (salvo === "todas" || salvo === "sem_telefone" || CATEGORIA_LABEL[salvo]))
+      setFiltro(salvo);
   }, []);
 
   function trocarFiltro(v: string) {
@@ -67,7 +87,11 @@ export default function PainelMembros({
   const visiveis = useMemo(
     () =>
       membros
-        .filter((m) => filtro === "todas" || cat(m) === filtro)
+        .filter(
+          (m) =>
+            filtro === "todas" ||
+            (filtro === "sem_telefone" ? semTelefone(m) : cat(m) === filtro)
+        )
         .filter(
           (m) =>
             !termo ||
@@ -88,6 +112,50 @@ export default function PainelMembros({
   const convidados = visiveis.filter((m) => m.status === "active" && m.is_guest);
   const inativos = visiveis.filter((m) => m.status !== "active");
 
+  // Quanto cada categoria rende por mês (mensalidade × pessoas).
+  const valorMes = (c: string) =>
+    c === "mensalista" || c === "jogador"
+      ? mensalidade
+      : c === "avulso"
+      ? mensalidadeAvulso
+      : 0;
+
+  const nomeFiltro =
+    filtro === "sem_telefone" ? "Sem telefone" : CATEGORIA_LABEL[filtro] ?? filtro;
+
+  // Lista para o WhatsApp: quem está ativo e aparece na tela (respeita filtro
+  // e busca), separado por categoria. Telefone não vai: a lista é para o grupo.
+  function textoDaLista() {
+    const ativos = visiveis.filter((m) => m.status === "active");
+    const linhas: string[] = [`*${nomeGrupo} — Membros (${ativos.length})*`];
+    let atual = "";
+    let n = 0;
+    for (const m of ativos) {
+      if (cat(m) !== atual) {
+        atual = cat(m);
+        n = 0;
+        const total = ativos.filter((x) => cat(x) === atual).length;
+        linhas.push("", `*${PLURAL[atual] ?? atual} (${total})*`);
+      }
+      n += 1;
+      linhas.push(`${n}. ${m.name || m.profile?.full_name || "Sem nome"}`);
+    }
+    return linhas.join("\n");
+  }
+
+  async function copiarLista() {
+    try {
+      await navigator.clipboard.writeText(textoDaLista());
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      setAviso({
+        tipo: "erro",
+        texto: "O celular não deixou copiar. Use o botão do WhatsApp ao lado.",
+      });
+    }
+  }
+
   // Subtítulos dentro da lista de membros: "Mensalistas (12)", "Avulsos (5)"...
   const comSubtitulos = (lista: any[]) => {
     const saida: React.ReactNode[] = [];
@@ -101,7 +169,12 @@ export default function PainelMembros({
             key={`t-${atual}`}
             className="bg-slate-50 px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-500"
           >
-            {CATEGORIA_LABEL[atual] ?? atual} ({n})
+            {PLURAL[atual] ?? atual} ({n})
+            {isAdmin && valorMes(atual) > 0 && (
+              <span className="font-semibold normal-case text-slate-400">
+                {" "}· {brl(valorMes(atual) * n)}/mês
+              </span>
+            )}
           </p>
         );
       }
@@ -192,7 +265,7 @@ export default function PainelMembros({
       {termo && (
         <p className="-mt-2 px-1 text-xs text-slate-500">
           {visiveis.length} encontrado(s) para &quot;{busca.trim()}&quot;
-          {filtro !== "todas" && ` em ${CATEGORIA_LABEL[filtro]}`}
+          {filtro !== "todas" && ` em ${nomeFiltro}`}
         </p>
       )}
 
@@ -228,6 +301,18 @@ export default function PainelMembros({
               </button>
             );
           })}
+          {isAdmin && membros.some((m) => m.status === "active" && semTelefone(m)) && (
+            <button
+              type="button"
+              onClick={() => trocarFiltro("sem_telefone")}
+              className={`chip bg-rose-50 text-rose-600 ${
+                filtro === "sem_telefone" ? "ring-2 ring-slate-800" : ""
+              }`}
+            >
+              📵 Sem telefone ·{" "}
+              {membros.filter((m) => m.status === "active" && semTelefone(m)).length}
+            </button>
+          )}
         </div>
         {isAdmin && (
           <ul className="space-y-0.5 pt-1 text-xs text-slate-400">
@@ -333,7 +418,7 @@ export default function PainelMembros({
             onChange={(e) => marcarTodos(e.target.checked)}
             className="h-5 w-5 accent-court-600"
           />
-          Selecionar {filtro === "todas" ? "todos" : `todos os ${CATEGORIA_LABEL[filtro]}`} ({selecionaveis.length})
+          Selecionar {filtro === "todas" ? "todos" : `todos de ${nomeFiltro}`} ({selecionaveis.length})
         </label>
       )}
 
@@ -341,8 +426,30 @@ export default function PainelMembros({
         <p className="px-1 py-6 text-center text-sm text-slate-400">
           {termo
             ? "Ninguém com esse nome. Confira a grafia ou limpe o filtro de categoria."
-            : `Ninguém na categoria ${CATEGORIA_LABEL[filtro]} ainda.`}
+            : filtro === "sem_telefone"
+              ? "Todo mundo tem telefone cadastrado. 👍"
+              : `Ninguém na categoria ${nomeFiltro} ainda.`}
         </p>
+      )}
+
+      {visiveis.some((m) => m.status === "active") && (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={copiarLista}
+            className="btn-ghost flex-1 !py-2 text-sm"
+          >
+            {copiado ? "Copiado ✓" : "📋 Copiar lista"}
+          </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(textoDaLista())}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-primary flex-1 !py-2 text-center text-sm"
+          >
+            Mandar no WhatsApp
+          </a>
+        </div>
       )}
 
       {fixos.length > 0 && (
@@ -376,7 +483,7 @@ export default function PainelMembros({
           <p className="px-1 text-xs text-slate-400">
             Pararam de ir ou saíram do grupo. Não pagam mensalidade e não
             aparecem nas listas de jogo, mas o pagamento e o histórico continuam
-            no caixa e nos relatórios. Para trazer de volta, troque a categoria.
+            no caixa e nos relatórios. Para trazer de volta, toque em ↩ Reativar.
           </p>
           <div className="card divide-y divide-slate-100 !p-0">{inativos.map(linha)}</div>
         </>

@@ -11,7 +11,7 @@ export default async function MembersPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { supabase, isAdmin, group } = await getGroupContext(id);
+  const { supabase, isAdmin, group, settings } = await getGroupContext(id);
 
   const { data: members } = await supabase
     .from("group_members")
@@ -59,6 +59,9 @@ export default async function MembersPage({
         membros={ordenados}
         visitas={visitas}
         semJogar={(semJogar ?? []) as any[]}
+        nomeGrupo={group.name ?? "Grupo"}
+        mensalidade={Number((settings as any)?.monthly_fee ?? 0)}
+        mensalidadeAvulso={Number((settings as any)?.avulso_fee ?? 0)}
       />
     </div>
   );
