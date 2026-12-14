@@ -89,8 +89,10 @@ function Moldura({
   subtitulo?: string;
   children: React.ReactNode;
 }) {
+  // Folga embaixo: no celular a barra do navegador (Safari) fica por cima
+  // do fim da página e cobria o botão da última linha.
   return (
-    <main className="min-h-dvh bg-court-gradient px-4 py-8">
+    <main className="min-h-dvh bg-court-gradient px-4 pt-8 pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-md">
         <p className="mb-3 text-center text-sm font-black uppercase tracking-widest text-court-400">
           Ligaset

@@ -17,6 +17,8 @@ type Membro = {
 const porNome = (a: Membro, b: Membro) =>
   (a.name ?? "").localeCompare(b.name ?? "", "pt-BR");
 
+const CHAVE_VISTA = "ligaset:presenca:vista";
+
 // Confirmação sem login: a pessoa acha o próprio nome na lista e responde.
 export default function PublicAttendance({
   code,
@@ -34,6 +36,18 @@ export default function PublicAttendance({
   const [error, setError] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [escolhendo, setEscolhendo] = useState<string | null>(null);
+  // "lista" = uma linha por pessoa, com os botões. "duplas" = uma linha por
+  // dupla, só para conferir (na lista cada dupla aparece duas vezes).
+  const [vista, setVista] = useState<"lista" | "duplas">("lista");
+
+  useEffect(() => {
+    if (localStorage.getItem(CHAVE_VISTA) === "duplas") setVista("duplas");
+  }, []);
+
+  function trocarVista(v: "lista" | "duplas") {
+    setVista(v);
+    localStorage.setItem(CHAVE_VISTA, v);
+  }
 
   // Recarrega do banco: dupla e churrasco mexem em mais de uma pessoa, então
   // atualizar só a linha tocada deixaria o resto desatualizado.
@@ -134,6 +148,41 @@ export default function PublicAttendance({
   const visivel = (m: Membro) =>
     !filtro || (m.name ?? "").toLowerCase().includes(filtro);
 
+  // Uma entrada por dupla: o par é guardado nas duas pessoas, então junta
+  // pelo id menor para não contar duas vezes.
+  const porId = new Map(lista.map((m) => [m.id, m]));
+  const pares: { a: Membro; b: Membro | null; nomeB: string }[] = [];
+  for (const m of lista) {
+    if (m.status !== "yes" || !m.partner_id) continue;
+    const outro = porId.get(m.partner_id) ?? null;
+    if (outro && outro.partner_id === m.id && outro.id < m.id) continue;
+    const [a, b] =
+      outro && porNome(outro, m) < 0 ? [outro, m] : [m, outro];
+    pares.push({
+      a,
+      b,
+      nomeB: (b === m ? m.name : outro?.name ?? m.partner_name) ?? "Atleta",
+    });
+  }
+  pares.sort((x, y) => porNome(x.a, y.a));
+  const naEspera = (m: Membro | null) =>
+    !!m && espera.some((x) => x.id === m.id);
+  const paresVisiveis = pares.filter(
+    (p) =>
+      visivel(p.a) || p.nomeB.toLowerCase().includes(filtro) || !filtro
+  );
+  const semDupla = lista
+    .filter((m) => m.status === "yes" && !m.partner_id)
+    .sort(porNome);
+
+  // Da visão de duplas, tocar em quem está sem par leva direto à linha dele
+  // já com o seletor de dupla aberto.
+  function irEscolherDupla(m: Membro) {
+    trocarVista("lista");
+    setBusca(m.name ?? "");
+    setEscolhendo(m.id);
+  }
+
   // A ordem pedida: quem já resolveu a dupla aparece primeiro.
   const secoes = [
     {
@@ -208,7 +257,100 @@ export default function PublicAttendance({
         className="input"
       />
 
-      {secoes.map((s) => {
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold">
+        {(
+          [
+            ["lista", "Lista"],
+            ["duplas", `Duplas (${pares.length})`],
+          ] as const
+        ).map(([v, rotulo]) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => trocarVista(v)}
+            className={`rounded-lg py-2 transition ${
+              vista === v
+                ? "bg-white text-court-700 shadow-sm"
+                : "text-slate-500"
+            }`}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+
+      {vista === "duplas" && (
+        <div className="space-y-4">
+          {pares.length === 0 ? (
+            <p className="py-4 text-center text-sm text-slate-400">
+              Nenhuma dupla formada ainda.
+            </p>
+          ) : paresVisiveis.length === 0 ? (
+            <p className="py-4 text-center text-sm text-slate-400">
+              Nenhuma dupla com esse nome.
+            </p>
+          ) : (
+            <ol className="divide-y divide-slate-100">
+              {paresVisiveis.map((p) => (
+                <li key={p.a.id} className="flex items-start gap-3 py-2">
+                  <span className="w-6 shrink-0 pt-0.5 text-right text-xs font-black text-court-600">
+                    {pares.indexOf(p) + 1}.
+                  </span>
+                  <div className="min-w-0 flex-1 text-sm font-semibold text-slate-800">
+                    <p className="break-words">
+                      {p.a.name ?? "Atleta"}
+                      {p.a.is_guest && (
+                        <span className="ml-1 text-[11px] font-semibold uppercase text-slate-400">
+                          convidado
+                        </span>
+                      )}
+                    </p>
+                    <p className="break-words">
+                      <span className="text-court-600">+ </span>
+                      {p.nomeB}
+                      {p.b?.is_guest && (
+                        <span className="ml-1 text-[11px] font-semibold uppercase text-slate-400">
+                          convidado
+                        </span>
+                      )}
+                    </p>
+                    {(naEspera(p.a) || naEspera(p.b)) && (
+                      <p className="text-xs font-semibold text-amber-600">
+                        Lista de espera
+                      </p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {semDupla.length > 0 && (
+            <section>
+              <p className="mb-1 text-xs font-bold text-court-700">
+                Confirmados sem dupla ({semDupla.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {semDupla.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => irEscolherDupla(m)}
+                    className="rounded-full bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200"
+                  >
+                    {m.name ?? "Sem nome"}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Toque no nome para escolher a dupla.
+              </p>
+            </section>
+          )}
+        </div>
+      )}
+
+      {vista === "lista" && secoes.map((s) => {
         const gente = s.gente.filter(visivel);
         if (!gente.length) return null;
         return (
@@ -228,7 +370,7 @@ export default function PublicAttendance({
                 >
                   <div className="min-w-0 flex-1">
                     <p
-                      className={`truncate text-sm ${
+                      className={`break-words text-sm ${
                         m.status === "yes"
                           ? "font-semibold text-slate-800"
                           : "text-slate-500"
@@ -242,7 +384,7 @@ export default function PublicAttendance({
                       </p>
                     )}
                     {m.partner_name ? (
-                      <p className="truncate text-xs font-semibold text-court-600">
+                      <p className="break-words text-xs font-semibold text-court-600">
                         🤝 com {m.partner_name}
                       </p>
                     ) : m.status === "yes" ? (

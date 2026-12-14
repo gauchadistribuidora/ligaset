@@ -741,7 +741,7 @@ Pix: ${
               </span>
               <div className="min-w-0 flex-1">
                 <p
-                  className={`truncate text-sm ${
+                  className={`break-words text-sm ${
                     r === "yes"
                       ? "font-semibold text-slate-800"
                       : "text-slate-500"
@@ -755,7 +755,7 @@ Pix: ${
                   </p>
                 )}
                 {partners[m.id] ? (
-                  <p className="truncate text-xs font-semibold text-court-600">
+                  <p className="break-words text-xs font-semibold text-court-600">
                     🤝 com{" "}
                     {members.find((x) => x.id === partners[m.id])?.name ??
                       "atleta"}
